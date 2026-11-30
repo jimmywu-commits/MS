@@ -940,6 +940,10 @@ html,body{height:100%;background:var(--bg);color:var(--ink);
 /* 文字超過版位字數：框出來＋旁邊提示（不刪字），修正前不能下載圖片。
    提示放在畫布最上層，字級用 --impz（畫布縮放比例）反算，縮放後在螢幕上仍是固定大小。 */
 .bn-text-over-limit{box-shadow:inset 0 0 0 2px #ef4444 !important;background-color:rgba(239,68,68,.14) !important;border-radius:4px;}
+/* 反饋V5：超過字數的文字不顯示（保留位置、仍可點進去修改；編輯中暫時顯示） */
+.bn-text-over-limit-hidden:not(:focus),.bn-text-over-limit-hidden:not(:focus) *{color:transparent !important;-webkit-text-fill-color:transparent !important;text-shadow:none !important;}
+.bn-text-over-limit-hidden:not(:focus){position:relative;}
+.bn-text-over-limit-hidden:not(:focus)::after{content:attr(data-bn-limit-visible-text);position:absolute;left:0;right:0;top:0;white-space:pre;line-height:inherit;text-align:inherit;font:inherit;pointer-events:none;color:var(--bn-limit-visible-color,#121827) !important;-webkit-text-fill-color:var(--bn-limit-visible-color,#121827) !important;text-shadow:none !important;}
 #imp-text-limit-layer{position:absolute;left:0;top:0;width:0;height:0;z-index:9000;pointer-events:none;}
 .bn-text-limit-bubble{position:absolute;background:#dc2626;color:#fff;font-weight:700;line-height:1.35;white-space:nowrap;
   font-size:calc(12px / var(--impz, 1));padding:calc(3px / var(--impz, 1)) calc(8px / var(--impz, 1));
@@ -8007,8 +8011,8 @@ body.tutorial-msbn #canvas-area{min-height:100vh;overflow:visible;}
 <!-- 試算表、截圖、ZIP 與輸出字型依功能首次使用時才載入。 -->
 <script src="JS/dependency-loader.js?v=20261113-newboda1"></script>
 <script src="JS/render-config.js"></script>
-<script src="core/core-engine.js"></script>
-<script src="core/schema-renderer.js?v=20261119-cta"></script>
+<script src="core/core-engine.js?v=20261130-v5"></script>
+<script src="core/schema-renderer.js?v=20261130-v5"></script>
 <script src="shadow-module/shadow-plugin.js?v=20261019-shadow3"></script>
 <script src="JS/image-layout.js?v=20261118-fill7"></script>
 <script src="JS/editor-plugin.js?v=20261118-cutout2"></script>
@@ -11624,6 +11628,8 @@ var LABEL_TO_FIELD_BASE = {
   '信用卡圖': 'productImg',
   '贈品圖': 'giftImg',
   '案型': 'copy',
+  /* 新版工單的券內文案標籤（反饋V5）：一律對到券內文案 copy */
+  '券文案': 'copy', '蝦皮券文案': 'copy', '賣家券文案': 'copy', '商城券文案': 'copy', '品牌券文案': 'copy', '信用卡券文案': 'copy',
   '文案': 'promo',
   '內文': 'content',
   '項目文字': 'itemText'
@@ -12076,6 +12082,9 @@ function parseLayoutTemplateWorkbook(wb) {
     if (text === '代言人字') return '簽名小字';
     if (text === '簽名圖檔') return '簽名圖';
     if (text === '案型') return '文案';
+    /* 2026-11-30（反饋V5）：新版工單的券內文案標籤寫成「蝦皮券文案／賣家券文案／商城券文案／品牌券文案」，
+       以前不認得就整列略過，券面停在模板預設字（一排最多$6字）。視為券內「文案」，依欄位位置對到左／右券。 */
+    if (/^(?:蝦皮|賣家|商城|品牌|信用卡)?券文案\d*$/.test(text)) return '文案';
     if (text === 'CTA文字') return 'CTA';
     return text;
   }
@@ -12308,6 +12317,25 @@ function parseLayoutTemplateWorkbook(wb) {
         columnEntries = msbnLabelCols.map(function (labelCol) {
           return entriesForLabelColumn(headerRow, endRow, labelCol, regionEnd);
         });
+        /* 2026-11-30（反饋V5）：C-1-1～C-1-3 有「…券文案」列時，券面只吃這些列；
+           同區塊裡殘留的「案型」「文案」列（例如模板範例「Step1. 先領蝦皮優惠券Step2. 再…」沒清掉）
+           不再對到券內文案，否則會搶走左券的欄位、或用換行接在券文案後面。 */
+        if (/^MSBN-C-1-[123]$/i.test(bareFile)) {
+          var couponLabelOf = function (entry) {
+            return stripLabelAnnotation(String(entry.displayLabel || entry.label || '')).replace(/\r/g, '').split('\n')[0].trim();
+          };
+          var hasCouponLabel = columnEntries.some(function (entries) {
+            return entries.some(function (entry) { return /券文案\d*$/.test(couponLabelOf(entry)); });
+          });
+          if (hasCouponLabel) {
+            columnEntries = columnEntries.map(function (entries) {
+              return entries.filter(function (entry) {
+                var label = couponLabelOf(entry);
+                return label !== '案型' && label !== '文案';
+              });
+            });
+          }
+        }
         /* Layout_Output／Layout_Template 2.0 的 MSBN C-1-4、C-1-5：同一欄同時有「文案」與「案型」。
            這裡的「文案」是卡片上方兩行的大字（版位的 promo，限 6 字），
            「案型」才是券內的兩行小字（版位的 copy，限 4 字）。
@@ -16545,16 +16573,55 @@ function importLogoFillBackground(img, dataUrl, fillHex, opts) {
     return c.toDataURL('image/png');
   } catch (err) { return dataUrl; }
 }
-/* 算出 LOGO 版本：{ mode: 'trim' | 'fill', url, auto }；auto 是左上角吸到的顏色（只有 fill 模式有）。
+var IMPORT_LOGO_AUTO_KEY = 'auto-corners-v2';
+/* 以四角最常見的顏色群取 LOGO 底色，避開白色字樣、單點壓縮雜訊與邊緣混色。 */
+function importLogoBackgroundCornerSample(cx, width, height) {
+  var patch = Math.max(1, Math.min(18, Math.floor(Math.min(width, height) * 0.02)));
+  var right = Math.max(0, width - patch), bottom = Math.max(0, height - patch);
+  var regions = [[0,0],[right,0],[0,bottom],[right,bottom]];
+  var buckets = Object.create(null);
+  var total = 0, transparentCount = 0, bestKey = null, bestCount = 0;
+  regions.forEach(function (point) {
+    var x = point[0], y = point[1];
+    var w = Math.min(patch, width - x), h = Math.min(patch, height - y);
+    var data = cx.getImageData(x, y, w, h).data;
+    for (var i = 0; i < data.length; i += 4) {
+      total++;
+      if (data[i + 3] <= 12) { transparentCount++; continue; }
+      if (data[i + 3] < 235) continue;
+      var key = ((data[i] >> 4) << 8) | ((data[i + 1] >> 4) << 4) | (data[i + 2] >> 4);
+      var bucket = buckets[key];
+      if (!bucket) bucket = buckets[key] = { count: 0, r: [], g: [], b: [] };
+      bucket.count++;
+      bucket.r.push(data[i]); bucket.g.push(data[i + 1]); bucket.b.push(data[i + 2]);
+      if (bucket.count > bestCount) { bestCount = bucket.count; bestKey = key; }
+    }
+  });
+  var transparent = total > 0 && transparentCount >= total * 0.5;
+  if (bestKey == null) return { transparent: transparent, blank: true, rgba: [255,255,255,255] };
+  function median(values) {
+    values.sort(function (a, b) { return a - b; });
+    var middle = Math.floor(values.length / 2);
+    return values.length % 2 ? values[middle] : Math.round((values[middle - 1] + values[middle]) / 2);
+  }
+  var color = [median(buckets[bestKey].r), median(buckets[bestKey].g), median(buckets[bestKey].b)];
+  return {
+    transparent: transparent,
+    blank: color[0] >= 238 && color[1] >= 238 && color[2] >= 238,
+    rgba: [color[0], color[1], color[2], 255]
+  };
+}
+/* 算出 LOGO 版本：{ mode: 'trim' | 'fill', url, auto }；auto 是四角背景主色（只有 fill 模式有）。
    overrideHex 有值時，底色統一改用它。 */
 function importLogoPrep(dataUrl, overrideHex) {
   return importLoadImage(dataUrl).then(function (img) {
     var c = document.createElement('canvas'); c.width = img.naturalWidth || 1; c.height = img.naturalHeight || 1;
     var cx = c.getContext('2d', { willReadFrequently: true });
     cx.drawImage(img, 0, 0);
-    var p = cx.getImageData(0, 0, 1, 1).data;
-    var transparentCorner = p[3] <= 12;
-    var blankCorner = transparentCorner || (p[3] >= 235 && p[0] >= 238 && p[1] >= 238 && p[2] >= 238);
+    var sample = importLogoBackgroundCornerSample(cx, c.width, c.height);
+    var p = sample.rgba;
+    var transparentCorner = sample.transparent;
+    var blankCorner = transparentCorner || sample.blank;
     var override = importNormalizeHex(overrideHex);
     if (blankCorner) {
       /* 白底／透明底：沒有可吸的底色，底板維持白色，LOGO 只裁白邊。
@@ -16590,10 +16657,11 @@ function importLogoRefresh() {
   });
   return list.reduce(function (chain, img) {
     return chain.then(function () {
-      var key = importNormalizeHex(img.logoBg) || 'auto';
+      var manual = importNormalizeHex(img.logoBg);
+      var key = manual || IMPORT_LOGO_AUTO_KEY;
       if (img.logoUrl && img.logoKey === key) return;
       var prevUrl = img.logoUrl || '', prevMode = img.logoMode;
-      return importLogoPrep(img.baseUrl, key === 'auto' ? '' : key).then(function (prep) {
+      return importLogoPrep(img.baseUrl, manual).then(function (prep) {
         if (prevUrl && prevUrl !== prep.url) out.swap[prevUrl] = prep.url;
         img.logoUrl = prep.url;
         img.logoMode = prep.mode;
@@ -16643,7 +16711,11 @@ function importUploadFromPersist(img) {
 function importLogoPlateKey(fieldKey) { return fieldKey + 'BgColor'; }
 function importLogoPlateColorOf(img) {
   if (!img) return '';
-  return importNormalizeHex(img.logoBg) || (img.logoMode === 'fill' && importNormalizeHex(img.logoAuto)) || '';
+  var manual = importNormalizeHex(img.logoBg);
+  if (manual) return manual;
+  return img.logoMode === 'fill' && img.logoKey === IMPORT_LOGO_AUTO_KEY
+    ? importNormalizeHex(img.logoAuto) || ''
+    : '';
 }
 /* 多張 LOGO 共用一塊底板：拿第一張的顏色。 */
 function importLogoPlateColorFor(value) {
@@ -19293,7 +19365,9 @@ function pushExposureOverviewText(payload) {
       data: {
         brand: payload.brand, main: payload.main, sub: payload.sub, date: payload.date,
         icon: payload.icon, ar: payload.ar, campaignCard: payload.campaignCard,
-        logoFiles: payload.logoFiles, productFiles: payload.productFiles, workOrderKey: payload.workOrderKey,
+        logoFiles: payload.logoFiles, productFiles: payload.productFiles,
+      campaignCardProductFile: payload.campaignCardProductFile, campaignCardLogoFile: payload.campaignCardLogoFile,
+      endorserFiles: payload.endorserFiles, endorserNote: payload.endorserNote, workOrderKey: payload.workOrderKey,
         userEdited: !!payload.userEdited, manualEditedAt: payload.manualEditedAt || 0
       },
       ts: payload.ts
@@ -19506,9 +19580,8 @@ function exposureOverviewAssetSigPartsFromStored(raw) {
   } catch (e) {}
   return null;
 }
-function pushExposureOverviewAssets(payload, force) {
-  payload = payload || readSharedExposureOverviewText();
-  if (!payload) return false;
+function pushExposureOverviewAssets(payload, force, retry) {
+  if (!payload || !_exposureFrameReadyForAssets) return false;
   var logoNames = normalizeExposureLogoFileNames(payload.logoFiles);
   var productNames = normalizeExposureAssetFileNames(payload.productFiles);
   var logoAssets = exposureAssetsForNames(logoNames.join(','));
@@ -19549,10 +19622,12 @@ function pushExposureOverviewAssets(payload, force) {
   var campaignCardChanged = force || !oldSigParts || oldSigParts.campaignCard !== campaignCardSig;
   if (!logoNames.length && !productNames.length && !endorserNames.length && !endorserNote && !campaignCardChanged) return false;
   if (!force && sentSig === _exposureOverviewAssetSentSig) return false;
-  if (!_exposureFrameReadyForAssets) return false;   /* 曝光資源載入後會再呼叫一次 */
-  rememberExposureAssetSig(sentSig);
+  var frame = document.getElementById('exposure-frame');
+  var win = frame && frame.contentWindow;
+  if (!win) return false;
+  var messageId = 'wo-assets-' + (++_exposureOverviewAssetMessageSeq);
   var message = {
-    type: 'wo-workorder-overview-assets',
+    type: 'wo-workorder-overview-assets', messageId: messageId,
     assets: {
       /* LOGO 用 LOGO 版本（白邊裁切／底色統一，不烘影子）；商品仍用烘過影子的版本 */
       logos: logoAssets.map(function (asset) {
@@ -19573,28 +19648,54 @@ function pushExposureOverviewAssets(payload, force) {
       replaceCampaignCard: campaignCardChanged
     }
   };
-  /* Debounce：連續呼叫只保留最後一包，100ms 內取代舊的，最終只發一次。
-     若 iframe 尚未 ready，曝光資源載入完成後會主動拉取最新素材。 */
-  clearTimeout(_exposureOverviewAssetDebounce);
-  _exposureOverviewAssetPending = message;
-  _exposureOverviewAssetDebounce = setTimeout(function () {
-    try {
-      var frame = document.getElementById('exposure-frame');
-      if (frame && frame.contentWindow) frame.contentWindow.postMessage(_exposureOverviewAssetPending, '*');
-    } catch (e) {}
-    _exposureOverviewAssetPending = null;
-    /* 同來源時 bn-state-dirty 會在商品真正建立完成後再觸發；這個延遲呼叫是
-       跨來源／舊版曝光資源沒有該事件時的後備。 */
-    syncExposureShadowBackgroundSoon(resolvedImportBg(), 1200);
-  }, 100);
+  /* 收到套用回覆才記下差異基準，避免下一批更新跳過仍未套用的素材。 */
+  var flight = { id: messageId, sig: sentSig, payload: payload, force: force, retry: retry };
+  _exposureOverviewAssetFlight = flight;
+  flight.timer = setTimeout(function () { finishExposureOverviewAssets(flight, false); }, 25000);
+  try { win.postMessage(message, '*'); }
+  catch (err) { finishExposureOverviewAssets(flight, false); return false; }
   return true;
 }
 var _exposureOverviewAssetDebounce = null;
 var _exposureOverviewAssetPending = null;
+var _exposureOverviewAssetFlight = null;
+var _exposureOverviewAssetMessageSeq = 0;
+function scheduleExposureOverviewAssets() {
+  clearTimeout(_exposureOverviewAssetDebounce);
+  if (_exposureOverviewAssetFlight || !_exposureOverviewAssetPending) return;
+  _exposureOverviewAssetDebounce = setTimeout(function () {
+    _exposureOverviewAssetDebounce = null;
+    var next = _exposureOverviewAssetPending;
+    _exposureOverviewAssetPending = null;
+    pushExposureOverviewAssets(next.payload, next.force, next.retry);
+  }, 100);
+}
+function finishExposureOverviewAssets(flight, ok) {
+  if (flight !== _exposureOverviewAssetFlight) return;
+  clearTimeout(flight.timer);
+  _exposureOverviewAssetFlight = null;
+  if (ok) {
+    rememberExposureAssetSig(flight.sig);
+  } else if (!_exposureOverviewAssetPending && !flight.retry) {
+    _exposureOverviewAssetPending = { payload: flight.payload, force: flight.force, retry: true };
+  }
+  scheduleExposureOverviewAssets();
+  if (ok) syncExposureShadowBackgroundSoon(resolvedImportBg(), 1200);
+}
+window.addEventListener('message', function (e) {
+  var data = e.data, flight = _exposureOverviewAssetFlight;
+  if (!flight || !data || data.type !== 'BODA_EXPOSURE_ASSETS_APPLIED' || data.messageId !== flight.id) return;
+  var frame = document.getElementById('exposure-frame');
+  if (frame && e.source === frame.contentWindow) finishExposureOverviewAssets(flight, data.ok === true);
+});
 function syncExposureOverviewAssets(data, force) {
   var shared = readSharedExposureOverviewText();
   var payload = data && typeof data === 'object' ? Object.assign({}, shared || {}, data) : shared;
-  return pushExposureOverviewAssets(payload, force);
+  if (!payload || !_exposureFrameReadyForAssets) return false;
+  var pending = _exposureOverviewAssetPending;
+  _exposureOverviewAssetPending = { payload: payload, force: !!(force || (pending && pending.force)), retry: false };
+  scheduleExposureOverviewAssets();
+  return true;
 }
 
 var IMPORT_COLOR_ITEMS = [
@@ -21227,8 +21328,10 @@ function renderImportColorPanel() {
       applyImportTheme(); /* 色盤確認時，不等待防抖，畫布立即完成最後一幀。 */
       if (maintColumns.length) applyMaintTheme();
       importColorPanelRefreshPending = true;
-      /* 原生色盤在部分瀏覽器會先送一次 change 才真正開啟；延後重建，不能把 input 刪掉。 */
-      releaseImportColorPicker(520);
+      /* 原生色盤在部分瀏覽器（Chrome）每選一次就送 change、色盤卻還開著；這裡若排定重建，
+         0.5 秒後整區 innerHTML 重畫會把開著的色盤關掉（反饋V5「選好顏色後強制跳開」）。
+         改成只標記待重建，等使用者離開色盤（blur）時才重建。 */
+      holdImportColorPicker();
     });
     /* 有些瀏覽器打開原生色盤時會短暫 blur，延後釋放可避免拖曳一開始就被重建。 */
     picker.addEventListener('blur', function () { releaseImportColorPicker(620); });
@@ -23443,6 +23546,19 @@ function ensureCanvasLocalColorPicker() {
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ensureCanvasLocalColorPicker);
 else ensureCanvasLocalColorPicker();
+/* 2026-11-30（反饋V5）：MSBN A／B 的「卡片背景色」預設固定白色（不跟全站連動），
+   但使用者在畫布上點色塊手動換色時要保留。記在 col.data.__cardBgManual[key]，
+   renderer（core/schema-renderer.js themeColorOf cardBg）看到就用這個顏色，沒有才回白色。 */
+function markManualCardBgPick(col, key, value) {
+  if (!col || !col.data || !key) return;
+  var def = BNCore.getBlock(col.blockId);
+  var fieldDef = def && def.fields && def.fields.filter(function (f) { return f.key === key; })[0];
+  if (!isCardBgField(key, fieldDef && fieldDef.label)) return;
+  if (isCardBgThemeEligible(col.blockId) || isA23CardBgField(col.blockId, key, fieldDef && fieldDef.label)) return;
+  var map = col.data.__cardBgManual && typeof col.data.__cardBgManual === 'object' ? col.data.__cardBgManual : {};
+  if (value) map[key] = value; else delete map[key];
+  col.data.__cardBgManual = map;
+}
 function openFallbackCanvasLocalColorPicker(col, idx, ctxName, key, anchor, opts) {
   if (!col || !key) return false;
   opts = opts || {};
@@ -23459,10 +23575,12 @@ function openFallbackCanvasLocalColorPicker(col, idx, ctxName, key, anchor, opts
     return true;
   }
   canvasLocalColorPicker.oninput = function () {
+    markManualCardBgPick(col, key, canvasLocalColorPicker.value);
     if (forwardToMirror('input')) return;
     updateCanvasLocalColorPreview(col, idx, ctxName, key, canvasLocalColorPicker.value);
   };
   canvasLocalColorPicker.onchange = function () {
+    markManualCardBgPick(col, key, canvasLocalColorPicker.value);
     /* 先補一個 input，讓欄位卡的 pendingPickerColor 拿到最新值，再送 change 正式套用。 */
     if (forwardToMirror('input') && forwardToMirror('change')) return;
     updateCanvasLocalColorPreview(col, idx, ctxName, key, canvasLocalColorPicker.value);
@@ -23898,6 +24016,11 @@ function refreshImportTextLimitMarks() {
   Array.prototype.forEach.call(document.querySelectorAll('.bn-text-over-limit'), function (el) {
     el.classList.remove('bn-text-over-limit');
   });
+  Array.prototype.forEach.call(document.querySelectorAll('.bn-text-over-limit-hidden'), function (el) {
+    el.classList.remove('bn-text-over-limit-hidden');
+    el.removeAttribute('data-bn-limit-visible-text');
+    if (el.style && el.style.removeProperty) el.style.removeProperty('--bn-limit-visible-color');
+  });
   var strip = document.getElementById('imp-strip');
   var layer = document.getElementById('imp-text-limit-layer');
   var issues = collectImportTextLimitIssues();
@@ -23918,6 +24041,14 @@ function refreshImportTextLimitMarks() {
     var box = issue.el.parentElement && issue.el.parentElement !== issue.el.closest('[data-bn-schema-id]')
       ? issue.el.parentElement : issue.el;
     box.classList.add('bn-text-over-limit');
+    /* 失焦時只顯示符合版位上限的文字；原始完整內容仍留在可編輯欄位，點進去就能修改。 */
+    var visibleText = fitCanvasText(issue.el, readEditableText(issue.el), currentImportColumns[issue.idx], issue.key);
+    issue.el.setAttribute('data-bn-limit-visible-text', visibleText);
+    var visibleColor = window.getComputedStyle ? window.getComputedStyle(issue.el).color : '';
+    if (visibleColor && issue.el.style && issue.el.style.setProperty) {
+      issue.el.style.setProperty('--bn-limit-visible-color', visibleColor);
+    }
+    issue.el.classList.add('bn-text-over-limit-hidden');
     var pos = importTextOffsetWithin(box, strip);
     if (!pos) return;
     var bubble = document.createElement('div');
@@ -25087,8 +25218,12 @@ function resetBeforeWorkorderImport() {
     /* 若曝光資源已載入，先卸下 iframe，關閉它對 IndexedDB 的連線；下一次進曝光頁會重新載入。 */
     if (exposureFrame && exposureFrame.getAttribute('src')) exposureFrame.src = 'about:blank';
     exposureLoaded = false;
-    _exposureFrameReadyForAssets = false;
   } catch (e) {}
+  _exposureFrameReadyForAssets = false;
+  clearTimeout(_exposureOverviewAssetDebounce);
+  if (_exposureOverviewAssetFlight) clearTimeout(_exposureOverviewAssetFlight.timer);
+  _exposureOverviewAssetPending = null;
+  _exposureOverviewAssetFlight = null;
   try {
     var colorFrame = document.getElementById('color-frame');
     if (colorFrame && colorFrame.getAttribute('src')) colorFrame.src = 'about:blank';
@@ -30086,7 +30221,7 @@ function bindMaintControls() {
 /* 2026-11-19：曝光資源（shopee2）已併進本專案的 shopee2/ 資料夾，本機與 GitLab Pages
    都讀同一份、同網域，不再連 GitHub。外掛仍從 MS/jbp/js 載入，不應從 shopee2 內尋找。 */
 var EXPOSURE_PLUGIN_BASE_LOCAL = new URL('jbp/js/', new URL('./', location.href)).href;
-var EXPOSURE_SRC = 'shopee2/index.html?host=boda&pluginBase=' + encodeURIComponent(EXPOSURE_PLUGIN_BASE_LOCAL) + '&v=20261119-additional-modal';
+var EXPOSURE_SRC = 'shopee2/index.html?host=boda&pluginBase=' + encodeURIComponent(EXPOSURE_PLUGIN_BASE_LOCAL) + '&v=20261130-workorder-assets';
 var exposureLoaded = false;
 var exposureChildLoading = false; /* iframe 內仍在載入字體／畫布時，父頁不可提早收起提示。 */
 var exposureChildLoadingFallbackTimer = 0;
@@ -30289,6 +30424,17 @@ function ensureExposureLoaded(options) {
     appLoadingUpdate(88, 'LOADING · 曝光資源', '曝光資源已載入，正在同步設定…');
     wrap.classList.remove('missing');
     if (typeof window.woBroadcastLevel === 'function') setTimeout(window.woBroadcastLevel, 300);
+    /* 素材同步獨立於配色等設定；子頁可暫存先到的素材，等編輯器就緒再套用。 */
+    _exposureFrameReadyForAssets = true;
+    syncExposureOverviewAssets();
+    setTimeout(function () {
+      try {
+        var cw = frame.contentWindow;
+        var empty = cw && Array.isArray(cw._bnProducts) && !cw._bnProducts.length &&
+          (!cw._bnLogos || !cw._bnLogos.length);
+        if (empty && !_exposureOverviewAssetFlight) syncExposureOverviewAssets(null, true);
+      } catch (e) {}
+    }, 2500);
     setTimeout(function () {
       try {
       if (typeof resolvedImportBg === 'function') pushImportBgToExposure(colorToHex(resolvedImportBg()));
@@ -30311,23 +30457,6 @@ function ensureExposureLoaded(options) {
         frame.contentWindow.postMessage({
           type: 'wo-workorder-exposure-spec', spec: currentImportedWorkOrderSpec
         }, '*');
-      }
-      /* 匯入試算表與圖片可能發生在曝光資源 iframe 開啟之前。
-         文字可由 postMessage 重新同步，但圖片也必須在 iframe 完成載入後
-         依工單總覽 B13 的檔名重新配對，否則切到曝光資源時 BN 會漏圖。 */
-      /* 曝光資源剛載入：工單素材跟上次送的一樣就不重送（曝光資源會從自己的暫存還原商品與編輯）。
-         只有曝光資源裡完全沒有商品／LOGO（例如它的暫存被清掉）時才補送一次。 */
-      _exposureFrameReadyForAssets = true;
-      if (typeof syncExposureOverviewAssets === 'function') {
-        syncExposureOverviewAssets();
-        setTimeout(function () {
-          try {
-            var cw = frame.contentWindow;
-            var empty = cw && Array.isArray(cw._bnProducts) && !cw._bnProducts.length &&
-              (!cw._bnLogos || !cw._bnLogos.length);
-            if (empty) syncExposureOverviewAssets(null, true);
-          } catch (e) {}
-        }, 2500);
       }
       syncExposureShadowBackgroundSoon(resolvedImportBg(), 900);
       if (pendingExposureSnapshotState) {
@@ -31709,8 +31838,8 @@ function bodaActivityPromoColors() {
     var pb = normalizeSharedHexColor(importTheme.promoBg || linked.promoBg);
     var pt = normalizeSharedHexColor(importTheme.promoText || linked.promoText);
     if (!pb) return null;
-    /* 跟畫布一樣：字色在促標底上 < 3:1 時自動改深字／白字 */
-    if (!pt || (contrastRatioForDefaultColor(pt, pb) || 0) < 3) {
+    /* 跟畫布一樣：自動字色在促標底上 < 3:1 時改深字／白字；手動選的促標字色照選的顏色（反饋V5） */
+    if (!pt || (!importTheme.promoText && (contrastRatioForDefaultColor(pt, pb) || 0) < 3)) {
       pt = (contrastRatioForDefaultColor('#121827', pb) || 0) >= (contrastRatioForDefaultColor('#ffffff', pb) || 0) ? '#121827' : '#ffffff';
     }
     return { bg: pb, text: pt };

@@ -180,25 +180,49 @@
     };
   }
 
-  /* ── 主流程：吃 src，回傳裁好的 src ── */
+  function toHex(rgb) {
+    return '#' + rgb.map(function (v) {
+      var n = Math.round(Math.max(0, Math.min(255, v)));
+      return ('0' + n.toString(16)).slice(-2);
+    }).join('');
+  }
+
+  /* 2026-11-30（反饋V5）：方／橫判斷。正方 5:5 以外放寬到 6:4、4:6 也算方（0.667～1.5）；
+     比 6:4 更寬的是橫；比 4:6 更窄的直式 LOGO 版位裡沒有直式版，比照方型處理。 */
+  var SQUARE_MIN = 4 / 6, SQUARE_MAX = 6 / 4;
+  function classify(ratio) {
+    ratio = Number(ratio);
+    if (!(ratio > 0)) return 'square';
+    return ratio > SQUARE_MAX + 1e-6 ? 'horizontal' : 'square';
+  }
+
+  /* ── 主流程：吃 src，回傳裁好的 src ──
+     2026-11-30（反饋V5）：PNG、JPG 一進來都先找出 LOGO 實際範圍，
+     把四周多餘的透明、白底「或有色底」裁掉（2026-08 時只裁白／透明，有色底也一併裁），
+     這樣才知道 LOGO 真正的尺寸比例（誰是橫、誰是方）。
+     另外回報底色類型，給「加圓邊和底色」用：
+       bgType   transparent（透明底）／white（白底）／solid（有色單色底）／none（照片、漸層，無法判斷）
+       bgColor  white／solid 時的底色 #rrggbb
+       ratio    LOGO 內容的寬高比（沒裁也是內容範圍的比例）
+       shape    square／horizontal */
   function trim(src, opts) {
     return loadImg(src).then(function (img) {
       var nw = img.naturalWidth, nh = img.naturalHeight;
-      var out = { src: src, trimmed: false, reason: '', box: null, ratio: nw / nh };
+      var out = { src: src, trimmed: false, reason: '', box: null, ratio: nw / nh,
+        bgType: 'none', bgColor: '', shape: classify(nw / nh) };
 
       var box = findBox(img, opts);
       if (!box) { out.reason = 'no-box'; return out; }
-      /* 允許裁剪的情況：白色背景（不透明圖）或透明背景（PNG alpha）。
-         只擋有色底、漸層底、照片底（這些 findBox 會回傳 null 或
-         whiteBackground=false 且 hasAlpha=false）。 */
-      if (!box.whiteBackground && !box.hasAlpha) {
-        out.reason = 'non-white-background';
-        return out;
-      }
+      out.bgType = box.hasAlpha ? 'transparent' : (box.whiteBackground ? 'white' : 'solid');
+      out.bgColor = box.hasAlpha ? '' : (box.whiteBackground ? '#ffffff' : toHex(box.background || [255, 255, 255]));
+      out.ratio = box.width / box.height;
+      out.shape = classify(out.ratio);
 
       var area = box.width * box.height;
       var full = nw * nh;
-      if (area < full * opt(opts, 'minAreaRatio')) { out.reason = 'too-small'; return out; }
+      if (area < full * opt(opts, 'minAreaRatio')) {
+        out.reason = 'too-small'; out.ratio = nw / nh; out.shape = classify(out.ratio); return out;
+      }
       if (1 - area / full < opt(opts, 'minGain')) { out.reason = 'no-gain'; return out; }
 
       var o = document.createElement('canvas');
@@ -209,17 +233,64 @@
       out.src = o.toDataURL('image/png');
       out.trimmed = true;
       out.box = box;
-      out.ratio = box.width / box.height;
       return out;
     })['catch'](function () {
       /* 去邊只是加分功能，失敗就當沒這回事，絕不擋住上傳 */
-      return { src: src, trimmed: false, reason: 'error', box: null, ratio: 1 };
+      return { src: src, trimmed: false, reason: 'error', box: null, ratio: 1, bgType: 'none', bgColor: '', shape: 'square' };
     });
+  }
+
+  /* ── 「加圓邊和底色」：把 LOGO 放進有底色的圓形（方型）或膠囊（橫式）──
+     opts.shape  square／horizontal；opts.color 底色（透明底請傳白色）。
+     圖片原本就有的單色底會跟填色融成一片；回傳 PNG dataURL（圓角外是透明）。 */
+  function plate(src, opts) {
+    opts = opts || {};
+    return loadImg(src).then(function (img) {
+      var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+      if (!w || !h) return src;
+      var color = opts.color || '#ffffff';
+      var cw, ch, dx, dy;
+      if ((opts.shape || classify(w / h)) === 'horizontal') {
+        /* 膠囊：高度＝LOGO 高＋上下各 22%；左右兩端半圓再多留一點 */
+        var padY = Math.round(h * 0.22);
+        ch = h + padY * 2;
+        var padX = Math.round(ch * 0.42);
+        cw = w + padX * 2;
+        dx = padX; dy = padY;
+      } else {
+        /* 圓形：LOGO 對角線剛好落在圓內，再留 6% 呼吸空間 */
+        var d = Math.ceil(Math.sqrt(w * w + h * h) * 1.06);
+        cw = ch = d;
+        dx = Math.round((d - w) / 2); dy = Math.round((d - h) / 2);
+      }
+      var c = document.createElement('canvas');
+      c.width = cw; c.height = ch;
+      var ctx = c.getContext('2d');
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      var r = Math.min(cw, ch) / 2;
+      ctx.moveTo(r, 0);
+      ctx.lineTo(cw - r, 0);
+      ctx.arc(cw - r, ch / 2, r, -Math.PI / 2, Math.PI / 2);
+      ctx.lineTo(r, ch);
+      ctx.arc(r, ch / 2, r, Math.PI / 2, Math.PI * 1.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, dx, dy, w, h);
+      ctx.restore();
+      return c.toDataURL('image/png');
+    })['catch'](function () { return src; });
   }
 
   global.BNLogoTrim = {
     trim: trim,
     findBox: findBox,
+    classify: classify,
+    plate: plate,
     DEFAULTS: DEFAULTS
   };
 

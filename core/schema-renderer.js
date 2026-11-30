@@ -701,7 +701,15 @@
       /* 副區卡片預設仍由 block.json 的白底決定；但若工單／畫布實際帶入有色卡，
          不再強制覆寫為白色，讓品名可依真正底色選擇深／淺字。 */
       if (/^subarea_/i.test(cardSchemaId)) return null;
-      if (!/^msbn_[CD]_/.test(cardSchemaId) && !/^msbn_B_3_[34]$/i.test(cardSchemaId)) return '#ffffff';
+      if (!/^msbn_[CD]_/.test(cardSchemaId) && !/^msbn_B_3_[34]$/i.test(cardSchemaId)) {
+        /* 2026-11-30（反饋V5）：MSBN A／B（例如 B-1-2、B-1-3）卡片預設仍是白色，但使用者在畫布上
+           對這一個版位手動點選的卡片底色要保留（記在 data.__cardBgManual，不跟全站連動）；
+           以前這裡一律回白色，選好的顏色一重畫就被蓋回白色。 */
+        var manualCardKey = resolveFieldKey(layer, fieldPrefix);
+        var manualCardMap = data && data.__cardBgManual;
+        var manualCardColor = manualCardKey && manualCardMap && manualCardMap[manualCardKey];
+        return (manualCardColor && String(manualCardColor).trim()) ? String(manualCardColor).trim() : '#ffffff';
+      }
     }
     /* 代言人小字預設黑色；實際圖片明暗由匯入／維修畫布在圖片載入後再取樣，
        若圖片偏深會把這個自動色切換成白色。使用者手動選色時不走自動切換。 */
@@ -767,6 +775,9 @@
        底色改成淡色時字不能還是白色、底色改深時字不能還是深色。
        原本的字色（設計稿或手動選色）在底色上夠清楚（≥3:1，大字標準）就保留，
        不夠清楚才自動換成黑字／白字。 */
+    /* 2026-11-30（反饋V5）：促標字色「手動選色」一律照選的顏色，不再因對比不足被換回 #121827
+       （原本選好顏色後畫布立刻改回深字、色盤也跟著跳回，看起來像換不了色）。自動色才走下面的對比保護。 */
+    if (role === 'promoText' && !theme.promoTextAuto && roleColor) return roleColor;
     if (role === 'promoText' || role === 'badgeText' || role === 'ctaText') {
       var surfaceRole = role === 'promoText' ? 'promoBg' : (role === 'badgeText' ? 'badgeBg' : 'ctaBg');
       var shapeSurface = roleSurfaceForLayer(layer, surfaceRole, opts, data, fieldPrefix);

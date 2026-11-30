@@ -87,7 +87,7 @@
    積木清單載入：讀取 /blocks/index.js（BN_BLOCKS 陣列）
    再依序動態載入每個 /blocks/{id}/block.js
 ════════════════════════════════════════ */
-var BN_BLOCKS_RELEASE = 'blocks-c2f67ca46169f340';
+var BN_BLOCKS_RELEASE = 'blocks-9ff8797e3e9c7412';
 var bnBlockCatalogueTasks = Object.create(null);
 function bnLoadAllBlocks(onDone, basePath, onProgress, options) {
   options = options || {};

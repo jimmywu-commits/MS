@@ -11,6 +11,14 @@ var BN_HOST = (BN_HOST_PARAMS.get('host') || '').toLowerCase();
 var IS_BODA = BN_HOST === 'boda';
 if(window.parent!==window) document.documentElement.classList.add('boda-hosted');
 if(IS_BODA) document.documentElement.setAttribute('data-host','boda');
+/* 單獨開啟（不是被 MS 主頁嵌入）時，介面比照 MS 底下的曝光資源：
+   套用同一份 MS 樣式（data-host="boda" 閘門）與右側欄收合，但 IS_BODA 仍是 false，
+   所以不載入活動等級外掛、不等主頁訊息、不吃工單；左側只放重置／教學／反饋。 */
+var BN_STANDALONE = window.parent===window && !IS_BODA;
+if(BN_STANDALONE){
+  document.documentElement.setAttribute('data-host','boda');
+  document.documentElement.classList.add('bn-standalone');
+}
 </script>
 <meta charset="UTF-8">
 <!-- 編輯器入口不可使用舊版 HTML；JS／版位 iframe 另有時間戳防快取。 -->
@@ -18,7 +26,7 @@ if(IS_BODA) document.documentElement.setAttribute('data-host','boda');
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
 <title>BN 編輯器</title>
-<script>if(IS_BODA) document.title='曝光資源';</script>
+<script>if(IS_BODA||BN_STANDALONE) document.title='曝光資源';</script>
 <style>
 /* ════════════════════════════════
    Reset & Base
@@ -402,6 +410,7 @@ cursor:pointer;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.35);
 }
 #manual-btn{right:18px;bottom:18px;}
 #feedback-btn{right:18px;top:54px;text-decoration:none;box-sizing:border-box;}
+#ai-helper-btn{position:fixed;z-index:100001;right:18px;bottom:78px;padding:10px 16px;border-radius:8px;background:#161b22;color:#e6edf3;border:1px solid #30363d;cursor:pointer;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.35);}
 #manual-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.78);
 z-index:100002;align-items:center;justify-content:center;padding:24px;}
 #manual-modal.show{display:flex;}
@@ -412,7 +421,7 @@ overflow:hidden;box-shadow:0 20px 70px rgba(0,0,0,.42);}
 border-radius:50%;border:1px solid #d0d7de;background:#fff;font-size:22px;cursor:pointer;
 box-shadow:0 3px 12px rgba(0,0,0,.24);}
 @media(max-width:700px){#manual-modal{padding:10px;}#manual-box{width:96vw;height:94vh;}}
-html.boda-hosted #manual-btn,html.boda-hosted #feedback-btn{display:none!important;}
+html.boda-hosted #manual-btn,html.boda-hosted #feedback-btn,html.boda-hosted #ai-helper-btn{display:none!important;}
 html[data-host="boda"] #feedback-btn{top:auto;bottom:76px;}
 /* 等級下拉 CSS（由 boda-level-plugin.js 使用） */
 #lv-wrap { padding: 4px 14px 8px; display:none; }
@@ -737,6 +746,48 @@ html.boda-hosted #shopee-tour-launch{display:none!important;}
 @media(prefers-reduced-motion:reduce){#shopee-tour-root .spt-arrange-item,#shopee-tour-root .spt-link-card .spt-product,#shopee-tour-root .spt-demo-background-fit .spt-demo-board{animation:none!important;}}
 </style>
 <!-- SHOPEE_TOUR_STYLES_END -->
+<!-- 單獨開啟：載入與 MS 嵌入時相同的曝光資源樣式與右側欄收合（MS 主頁是從外面注入，這裡自己載）。 -->
+<script>
+if(BN_STANDALONE){
+  (function(){
+    var link=document.createElement('link');
+    link.id='boda-exposure-theme-css';link.rel='stylesheet';
+    link.href='../css/exposure-light.css?v=20261130-standalone';
+    document.head.appendChild(link);
+    var s=document.createElement('script');
+    s.id='boda-exposure-sidebar-js';s.src='../JS/boda-exposure-sidebar.js?v=20261130-standalone';
+    document.head.appendChild(s);
+  })();
+}
+</script>
+<style id="bn-standalone-styles">
+/* ── 單獨開啟時的左側欄：只有重置／教學／反饋，樣式比照 MS 左側欄底部三顆 ── */
+#bn-sa-rail{display:none;}
+html.bn-standalone #bn-sa-rail{position:fixed;left:0;top:0;bottom:0;width:76px;z-index:1000;background:#1f2b29;
+  display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;padding:16px 0;box-sizing:border-box;}
+html.bn-standalone #app{margin-left:76px;}
+.bn-sa-btn{width:60px;flex-shrink:0;border:1px solid #555562;border-radius:9px;background:#1b1b1f;color:#f2f2f4;
+  display:flex;flex-direction:column;align-items:center;gap:5px;padding:11px 2px;font:inherit;font-size:13px;cursor:pointer;
+  text-decoration:none;transition:background .18s,color .18s,border-color .18s;box-sizing:border-box;}
+.bn-sa-btn svg{width:22px;height:22px;color:#ee4d2d;}
+.bn-sa-btn span{font-size:10px;}
+.bn-sa-btn:hover,.bn-sa-btn.is-open{background:rgba(238,77,45,.12);color:#fff;border-color:#ee4d2d;}
+.bn-sa-btn:focus-visible{outline:3px solid #ee4d2d;outline-offset:3px;}
+#bn-sa-flyout{position:fixed;z-index:100001;min-width:132px;padding:6px;border-radius:10px;background:#1b1f1e;border:1px solid #3a4441;
+  box-shadow:0 10px 28px rgba(0,0,0,.4);display:flex;flex-direction:column;gap:2px;}
+#bn-sa-flyout[hidden]{display:none;}
+#bn-sa-flyout a,#bn-sa-flyout button{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:7px;background:transparent;
+  color:#e8eeec;font:inherit;font-size:13px;cursor:pointer;text-align:left;text-decoration:none;box-sizing:border-box;}
+#bn-sa-flyout a:hover,#bn-sa-flyout button:hover,#bn-sa-flyout a:focus-visible,#bn-sa-flyout button:focus-visible{background:rgba(255,255,255,.08);outline:none;}
+#bn-sa-flyout svg{width:18px;height:18px;flex:none;color:#ee4d2d;}
+/* 原本右上／右下的浮動按鈕（填寫反饋、使用說明書、AI 小幫手）改由左側欄提供 */
+html.bn-standalone #feedback-btn,html.bn-standalone #manual-btn,html.bn-standalone #ai-helper-btn{display:none!important;}
+/* 活動等級／呈現等級：單獨開啟沒有工單，不顯示 */
+html.bn-standalone #lv-section,html.bn-standalone #lv-wrap{display:none!important;}
+/* 下載暫存／上傳暫存：MS 嵌入時由主頁的暫存檔負責所以藏起來；單獨開啟沒有主頁，要留著 */
+html.bn-standalone #_bn_save_bar{display:flex!important;}
+/* 「清除本機暫存」改由左側「重置」觸發（同一顆按鈕的功能），下方那列維持隱藏 */
+</style>
 </head>
 <body>
 <div id="app">
@@ -2552,7 +2603,16 @@ function bnStoreWorkorderOverviewText(raw) {
   } else if (payload.workOrderKey && payload.workOrderKey === _bnExposureWorkOrderKey && !_bnManualTextEdited) {
     _bnManualTextEditedAt = 0;
   }
-  try { BnStore.local.set(BODA_WORKORDER_OVERVIEW_TEXT_KEY, JSON.stringify(payload)); } catch (_) {}
+  try {
+    /* 主頁用同一份暫存配對圖片。只更新文字時，保留同工單的素材欄位。 */
+    var stored = JSON.parse(BnStore.local.get(BODA_WORKORDER_OVERVIEW_TEXT_KEY) || "null");
+    var sameWorkOrder = stored && String(stored.workOrderKey || "") === payload.workOrderKey;
+    ['logoFiles', 'productFiles', 'campaignCardProductFile', 'campaignCardLogoFile', 'endorserFiles', 'endorserNote'].forEach(function (key) {
+      if (raw && raw[key] != null) payload[key] = String(raw[key]);
+      else if (sameWorkOrder && stored[key] != null) payload[key] = String(stored[key]);
+    });
+    BnStore.local.set(BODA_WORKORDER_OVERVIEW_TEXT_KEY, JSON.stringify(payload));
+  } catch (_) {}
   return payload;
 }
 function bnShouldApplyIncomingOverviewText(raw) {
@@ -4193,7 +4253,7 @@ window.loadCheckedByFile  = function(){
   /* 陰影編輯器與 Logo 去白邊已由 bn-editor-plugin 在首次使用時載入，
      首頁不必先下載。其餘外掛仍照原順序啟動。 */
   /* js/vendor/browser-loader.js：JSZip、SheetJS、Cropper 一律從 cdnjs 載入（TP 不允許函式庫放進包內）。 */
-  var plugins = ['js/vendor/browser-loader.js','js/bn-editor-plugin.js','js/bn-state-plugin.js','js/bn-workorder-upload-plugin.js','js/bn-bg-library-plugin.js','js/bn-whatsnew-plugin.js'];
+  var plugins = ['js/vendor/browser-loader.js','js/bn-editor-plugin.js','js/bn-state-plugin.js','js/bn-workorder-upload-plugin.js','js/bn-bg-library-plugin.js','js/bn-whatsnew-plugin.js','js/bn-ai-helper-plugin.js'];
   plugins.forEach(function(src){
     var s = document.createElement('script');
     s.src = src + '?t=' + _t;
@@ -4344,6 +4404,7 @@ window.addEventListener('message',function(e){
 <a id="feedback-btn" href="https://docs.google.com/forms/d/e/1FAIpQLSdUnE4CC48TqjM__ucjOOC-b-D8tgCijuNBRQENf2pBaysCsQ/viewform" target="_blank" rel="noopener">📝 填寫反饋</a>
 <!-- 新手導覽（shopee-tour.js）在 TP 版不放：它會 fetch 組字串網址、覆寫開新視窗的函式。 -->
 <div id="manual-btn">📖 使用說明書</div>
+<div id="ai-helper-btn">🤖 AI 小幫手</div>
 <div id="manual-modal" role="dialog" aria-modal="true" aria-label="使用手冊">
   <div id="manual-box">
     <button id="manual-close" type="button" aria-label="關閉使用手冊">×</button>
@@ -4570,6 +4631,79 @@ window.addEventListener('storage', function (e) {
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
   else bind();
+})();
+</script>
+
+<!-- 單獨開啟時的左側欄（比照 MS 左下角：重置、教學〔手冊／影片〕、反饋）。被 MS 嵌入時整個不顯示。 -->
+<nav id="bn-sa-rail" aria-label="曝光資源工具">
+  <button type="button" id="bn-sa-reset" class="bn-sa-btn" title="清除本機暫存：畫面回到預設值"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l1 12.5h9l1-12.5"/><path d="M10 11v5.5M14 11v5.5"/></svg><span>重置</span></button>
+  <button type="button" id="bn-sa-help" class="bn-sa-btn" aria-haspopup="menu" aria-expanded="false" title="教學：手冊、影片"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.8 8.5a2.5 2.5 0 0 1 4.7 1.2c0 1.8-2.5 2-2.5 3.8M12 17h.01"/></svg><span>教學</span></button>
+  <!-- TP 不允許程式開新視窗，反饋與影片都用 <a target="_blank"> -->
+  <a id="bn-sa-feedback" class="bn-sa-btn" href="https://docs.google.com/forms/d/e/1FAIpQLSdUnE4CC48TqjM__ucjOOC-b-D8tgCijuNBRQENf2pBaysCsQ/viewform" target="_blank" rel="noopener" title="開啟使用反饋表"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-3.8-.9L3.5 20.5l1.4-4.7a9 9 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5h1.2"/><path d="m14.5 6.5 3 3M12 12l1-4 5.7-5.7a2.1 2.1 0 0 1 3 3L16 11z"/></svg><span>反饋</span></a>
+</nav>
+<div id="bn-sa-flyout" role="menu" hidden>
+  <button type="button" role="menuitem" id="bn-sa-manual"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C10 5 7.5 4.5 4 4.5v14c3.5 0 6 .5 8 2 2-1.5 4.5-2 8-2v-14c-3.5 0-6 .5-8 2z"/><path d="M12 6.5v14"/></svg><span>手冊</span></button>
+  <a role="menuitem" id="bn-sa-video" href="../mov/index.html" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10 9.2 5 2.8-5 2.8z"/></svg><span>影片</span></a>
+</div>
+<script>
+(function(){
+  if(!BN_STANDALONE){
+    var r=document.getElementById('bn-sa-rail'),f=document.getElementById('bn-sa-flyout');
+    if(r)r.remove(); if(f)f.remove();
+    return;
+  }
+  var help=document.getElementById('bn-sa-help'),fly=document.getElementById('bn-sa-flyout');
+  /* 重置＝原本的「清除本機暫存」（bn-state-plugin 建在下載／上傳暫存列的下一列），沿用同一套確認視窗與清除範圍 */
+  document.getElementById('bn-sa-reset').addEventListener('click',function(){
+    var bar=document.getElementById('_bn_save_bar');
+    var clr=bar&&bar.nextElementSibling&&bar.nextElementSibling.querySelector('button');
+    if(clr) clr.click();
+    else if(window.BnDialog) window.BnDialog.alert('頁面還在載入，請稍候再按一次。');
+  });
+  /* 反饋連結沿用頁面上原本的表單網址（後台若改過連結會一起更新） */
+  var fb=document.getElementById('feedback-btn'),saFb=document.getElementById('bn-sa-feedback');
+  if(fb&&saFb&&fb.getAttribute('href')) saFb.setAttribute('href',fb.getAttribute('href'));
+  /* 教學選單：滑過或點擊展開，往右彈出；手冊＝原本的說明書視窗，影片＝教學影片頁 */
+  var hoverTimer=0;
+  function place(){
+    var r=help.getBoundingClientRect(),h=fly.offsetHeight||90;
+    fly.style.left=Math.round(r.right+8)+'px';
+    fly.style.top=Math.round(Math.max(8,Math.min(window.innerHeight-h-8,r.bottom-h)))+'px';
+  }
+  function open(){clearTimeout(hoverTimer);if(!fly.hidden)return;fly.hidden=false;place();help.classList.add('is-open');help.setAttribute('aria-expanded','true');}
+  function close(){clearTimeout(hoverTimer);fly.hidden=true;help.classList.remove('is-open');help.setAttribute('aria-expanded','false');}
+  function closeSoon(){clearTimeout(hoverTimer);hoverTimer=setTimeout(close,250);}
+  help.addEventListener('click',function(e){e.stopPropagation();if(fly.hidden)open();else close();});
+  [help,fly].forEach(function(el){el.addEventListener('mouseenter',open);el.addEventListener('mouseleave',closeSoon);});
+  document.addEventListener('click',function(e){if(!fly.hidden&&!fly.contains(e.target)&&e.target!==help)close();});
+  document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!fly.hidden){close();help.focus();}});
+  window.addEventListener('resize',function(){if(!fly.hidden)place();});
+  document.getElementById('bn-sa-manual').addEventListener('click',function(){
+    close();
+    var m=document.getElementById('manual-btn');
+    if(m) m.click();
+  });
+  document.getElementById('bn-sa-video').addEventListener('click',close);
+  /* 比照 MS 嵌入時的兩個小調整：排版選擇的「全選／全消」放大 20%；下載鈕改成線條圖示＋文字 */
+  var style=document.createElement('style');
+  style.textContent='[data-boda-layout-bulk-action="true"]{transform:scale(1.2);transform-origin:center center;}';
+  document.head.appendChild(style);
+  var DL_LABEL='下載曝光資源檔案';
+  var DL_ICON='<svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11"/><path d="m7.8 10.2 4.2 4.2 4.2-4.2"/><path d="M4 20h16"/></svg>';
+  function mark(){
+    var dl=document.getElementById('bn-dl-all');
+    if(dl&&(String(dl.textContent||'').trim()!==DL_LABEL||!dl.querySelector('svg.line-icon'))){
+      dl.innerHTML=DL_ICON+' '+DL_LABEL;
+    }
+    document.querySelectorAll('[data-bn-check-all]').forEach(function(b){
+      if(b.getAttribute('data-boda-layout-bulk-action')!=='true') b.setAttribute('data-boda-layout-bulk-action','true');
+    });
+  }
+  /* 下載鈕與按鈕是外掛之後才建立的：觀察到變動就補一次（只在需要時改，避免觀察器自己觸發自己） */
+  var queued=false;
+  function markSoon(){if(queued)return;queued=true;setTimeout(function(){queued=false;mark();},60);}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mark);else mark();
+  if(window.MutationObserver) new MutationObserver(markSoon).observe(document.body,{childList:true,subtree:true});
 })();
 </script>
 </body>

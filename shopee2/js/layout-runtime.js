@@ -26,6 +26,14 @@
   var _bnSingleProductOnlyTemplate = /searchicon_product|campaign_card/i.test(fname || '');
   var _bnSingleLogoTemplate = /^(ar_logo|首頁logo牆|campaign_card)$/i.test(fname || '');
   var _bnHomepageLogoWallTemplate = /^首頁logo牆$/i.test(fname || '');
+  /* 2026-11-30（反饋V5）：LOGO「加圓邊和底色」：一般版位顯示加好圓形／膠囊底色的圖（plateSrc）；
+     首頁LOGO牆／Campaign_Card 本來就有膠囊外框，只填膠囊底色、LOGO 用原圖。舊的 round（10px 圓角）只在沒開新功能時沿用。 */
+  function bnLogoShownSrc(lg){
+    if(!lg) return '';
+    var capsuleLayout = /首頁logo牆|campaign_card/i.test(fname || '');
+    return (lg.plate && lg.plateSrc && !capsuleLayout) ? lg.plateSrc : lg.src;
+  }
+  function bnLogoRoundCss(lg){ return (lg && lg.round && !lg.plate) ? 'border-radius:10px;' : ''; }
   var _bnSearchIconLogoTemplate = /^searchicon_logo$/i.test(fname || '');
   var _bnSearchIconProductTemplate = /^searchicon_product$/i.test(fname || '');
   var _bnSingleProductForLogoWallTemplate = /首頁logo牆/i.test(fname || '');
@@ -1343,9 +1351,8 @@
           zn.style.background = 'transparent'; zn.style.opacity = '1'; zn.style.overflow = 'hidden';
           zn.style.display = 'flex'; zn.style.alignItems = 'center'; zn.style.justifyContent = 'center';
           var img = new Image(); img.className = 'bn-logo-img';
-          img.style.cssText = 'max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;pointer-events:none;display:block;';
-          if(lg.round) img.style.borderRadius = '10px';
-          img.src = lg.src;
+          img.style.cssText = 'max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;pointer-events:none;display:block;'+bnLogoRoundCss(lg);
+          img.src = bnLogoShownSrc(lg);
           zn.appendChild(img);
         }
         _zoneNames.forEach(function(cls, i){
@@ -1386,7 +1393,15 @@
       var logos = [];
       if (e.data.type === 'bn-logos') logos = e.data.logos || [];
       else if (e.data.dataUrl) logos = [{id:'single', src:e.data.dataUrl}];
+      /* 首頁 LOGO 牆與 Campaign Card 保留既有膠囊；Campaign Card 直接用該 LOGO 的底色填滿。 */
       if (_bnCampaignCardTemplate && _bnCampaignCardLogoAsset) logos = [_bnCampaignCardLogoAsset];
+      var _capsuleFirstLogo = logos[0] || null;
+      var _capsuleLogoBg = _capsuleFirstLogo && /^#[0-9a-f]{6}$/i.test(_capsuleFirstLogo.logoBg || '')
+        ? _capsuleFirstLogo.logoBg : '';
+      var _capsulePlateColor = _capsuleFirstLogo && _capsuleFirstLogo.plate &&
+        /^#[0-9a-f]{6}$/i.test(_capsuleFirstLogo.plateColor || '') ? _capsuleFirstLogo.plateColor : '';
+      var _capsuleFillColor = (_bnCampaignCardTemplate && _capsuleLogoBg)
+        ? _capsuleLogoBg : (_capsulePlateColor || '#fff');
 
       if (!logos.length) {
         zone.style.opacity='';
@@ -1401,10 +1416,12 @@
       if (_bnSingleLogoTemplate) logos = logos.slice(0, 1);
       /* ddcard橫：isMultiCenter → 多張，不限制；ddcard方（isIGSquare）→ 單張 */
 
-      /* 首頁LOGO牆與 Campaign Card 的 LOGO 範圍是白色圓角卡片，不是上傳前的
-         提示色塊，所以放入 LOGO 後仍要維持白底，不能跟其他版位一樣被清成透明。 */
-      zone.style.background = (_bnSingleProductForLogoWallTemplate || _bnSearchIconLogoTemplate || _bnCampaignCardTemplate) ? '#fff' : 'transparent';
-      if(_bnSearchIconLogoTemplate || _bnCampaignCardTemplate) zone.style.setProperty('background','#fff','important');
+      /* 首頁 LOGO 牆與 Campaign Card 保留圓角膠囊；Campaign Card 依 LOGO 底色填滿，透明或白底仍為白色。 */
+      var _capsuleColor = (_bnSingleProductForLogoWallTemplate || _bnCampaignCardTemplate) ? _capsuleFillColor : '#fff';
+      zone.style.background = (_bnSingleProductForLogoWallTemplate || _bnSearchIconLogoTemplate || _bnCampaignCardTemplate) ? _capsuleColor : 'transparent';
+      if(_bnSearchIconLogoTemplate || _bnCampaignCardTemplate) zone.style.setProperty('background',_capsuleColor,'important');
+      /* 下載截圖時要沿用同一個膠囊底色（見 bn-capture 的膠囊截圖補償） */
+      zone.dataset.bnCapsuleColor = (_bnSingleProductForLogoWallTemplate || _bnCampaignCardTemplate) ? _capsuleColor : '';
       zone.style.opacity    = '1';
       /* 不覆蓋 position，保持 CSS 的 absolute 定位 */
       zone.style.overflow   = 'hidden';
@@ -1459,9 +1476,9 @@
         }
         logosToPlace.forEach(function(lg){
           var img = new Image(); img.className = 'bn-logo-img';
-          if(lg.round) img.style.borderRadius = '10px';
+          if(bnLogoRoundCss(lg)) img.style.borderRadius = '10px';
           img.onload = relayout;
-          img.src = lg.src;
+          img.src = bnLogoShownSrc(lg);
           imgs.push(img);
           zone.appendChild(img);
         });
@@ -1478,7 +1495,7 @@
         zone.style.transformOrigin = '';
         var sqLg = logos[0];
         var sqImg = new Image(); sqImg.className = 'bn-logo-img';
-        var sqRoundCss = sqLg.round ? 'border-radius:10px;' : '';
+        var sqRoundCss = bnLogoRoundCss(sqLg);
         sqImg.style.cssText = 'max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;object-position:center center;pointer-events:none;display:block;flex-shrink:1;'+sqRoundCss;
         sqImg.onload = function(){
           var isWideLogo = sqImg.naturalWidth > sqImg.naturalHeight;
@@ -1501,7 +1518,7 @@
             }
           }
         };
-        sqImg.src = sqLg.src;
+        sqImg.src = bnLogoShownSrc(sqLg);
         zone.appendChild(sqImg);
       } else if(isHBN){
         /* 橫式左齊：單張最多 200px；多 LOGO 含 15px 間距總寬最多 490px，且不超過 logo 範圍，避免裁切。 */
@@ -1517,10 +1534,10 @@
         zone.style.transformOrigin = '';
         var lg0 = logos[0];
         var img0 = new Image(); img0.className = 'bn-logo-img';
-        var roundCss0 = lg0.round ? 'border-radius:10px;' : '';
+        var roundCss0 = bnLogoRoundCss(lg0);
         /* max-width/max-height 100% + width/height auto = contain 效果，不裁切 */
         img0.style.cssText = 'max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;pointer-events:none;display:block;'+roundCss0;
-        img0.src = lg0.src;
+        img0.src = bnLogoShownSrc(lg0);
         img0.onload = function(){
           if(typeof window._siRelayout === 'function'){
               if(document.fonts && document.fonts.ready){
@@ -2742,7 +2759,9 @@
             prevBgPri: zn.style.getPropertyPriority('background-color'),
             prevShadow: zn.style.getPropertyValue('box-shadow'),
             prevShadowPri: zn.style.getPropertyPriority('box-shadow')});
-          zn.style.setProperty('background-color','#ffffff','important');
+          /* 膠囊底色：預設白；LOGO 開了「加圓邊和底色」時是 LOGO 的底色（反饋V5） */
+          var _capColor = zn.dataset && /^#[0-9a-f]{3,6}$/i.test(zn.dataset.bnCapsuleColor || '') ? zn.dataset.bnCapsuleColor : '#ffffff';
+          zn.style.setProperty('background-color',_capColor,'important');
           zn.style.setProperty('box-shadow','none','important');
         });
       }

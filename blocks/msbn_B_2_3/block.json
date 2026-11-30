@@ -28,7 +28,7 @@
     {
       "zIndex": 732,
       "type": "text",
-      "left": 584.0,
+      "left": 605.0,
       "top": 358.203,
       "id": "warn",
       "fontSize": 35.0,
@@ -69,7 +69,7 @@
     {
       "zIndex": 730,
       "type": "text",
-      "left": 0.0,
+      "left": 20.0,
       "top": 358.203,
       "id": "warn",
       "fontSize": 35.0,

@@ -827,7 +827,8 @@
       },
       colors: collectColors(),
       inputMeta: collectInputMeta(),
-      logos: (global._bnLogos||[]).map(function(l){ return clone(l); }),
+      /* 「加圓邊和底色」的圖（plateSrc）由 src 重畫得出，不存進暫存，避免暫存檔變大 */
+      logos: (global._bnLogos||[]).map(function(l){ var c = clone(l); if(c) delete c.plateSrc; return c; }),
       logoLayouts: clone(global._bnLogoLayouts || {}),
       logoLayoutsByFile: idMapToFileMap(global._bnLogoLayouts || {}, layoutIndex),
       character: addPortableLayouts(global._bnCharacter, layoutIndex),

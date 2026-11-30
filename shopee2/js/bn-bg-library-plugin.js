@@ -111,8 +111,10 @@
     return !!(option && /^B\s*(?:\+|plus(?:\b|[_\s-]))/i.test(String(option.textContent || '').trim()));
   }
   function isBodaHosted(){
-    return window.IS_BODA === true ||
-      (document.documentElement && document.documentElement.getAttribute('data-host') === 'boda');
+    /* 單獨開啟時為了套用 MS 介面也會帶 data-host="boda"（html.bn-standalone），但它不是被 MS 嵌入，背景圖庫維持原本的單獨模式 */
+    var root = document.documentElement;
+    if(root && root.classList.contains('bn-standalone')) return false;
+    return window.IS_BODA === true || (root && root.getAttribute('data-host') === 'boda');
   }
   function isAllMode(){
     var s = String(location.hash || '').replace(/^#/,'').trim().toLowerCase();

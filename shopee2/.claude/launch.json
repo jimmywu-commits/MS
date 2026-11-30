@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "shopee2-static",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8793", "--directory", "E:\\GitHub\\MS\\shopee2"],
+      "port": 8793
+    }
+  ]
+}

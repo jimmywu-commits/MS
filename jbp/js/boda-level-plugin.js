@@ -758,19 +758,23 @@
 
   function enforceLpbnSingleVariant(plan) {
     var checked = window.checked || (window.checked = {});
-    var logos = window._bnLogos || [];
-    var horizontalMode = logos.length > 1 || (logos.length === 1 && Number(logos[0] && logos[0].ratio) > 1);
+    var logoCount = (window._bnLogos || []).length;
     ['APP', 'PC'].forEach(function (device) {
       var family = plan.rows.filter(function (r) {
         var name = String(r.layout && (r.layout.file || r.layout.name) || '').replace(/^.*[\\/]/, '').replace(/\.html$/i, '');
         return new RegExp('^LPBN_' + device + '(?:$|[方橫横無])', 'i').test(name);
       });
       if (!family.length) return;
-      var desired = family.find(function (r) {
-        var name = String(r.layout && (r.layout.file || r.layout.name) || '').replace(/^.*[\\/]/, '').replace(/\.html$/i, '');
-        if (horizontalMode) return /(?:橫|横)(?:式|版)?logo|horizontal|landscape/i.test(name);
-        return new RegExp('^LPBN_' + device + '$', 'i').test(name);
+      var normal = family.find(function (r) {
+        var name = String(r.layout.file || r.layout.name || '').replace(/^.*[\\/]/, '').replace(/\.html$/i, '');
+        return name.toUpperCase() === 'LPBN_' + device;
       });
+      var desired = normal;
+      if (logoCount === 1) {
+        desired = family.find(function (r) { return /方(?:式|版)?logo/i.test(r.layout.file || r.layout.name); }) || normal;
+      } else if (logoCount > 1) {
+        desired = family.find(function (r) { return /(?:橫|横)(?:式|版)?logo/i.test(r.layout.file || r.layout.name); });
+      }
       family.forEach(function (r) {
         var next = !!desired && String(r.layout.id) === String(desired.layout.id) && !workorderBlocksAutoCheck(r.layout);
         checked[r.layout.id] = next;
@@ -893,8 +897,10 @@
     if (typeof window.renderPreviews === 'function') window.renderPreviews();
   }
 
-  window.bnAutoSelectLogoVariant = function (variant, fromLogoAuto) {
+  window.bnAutoSelectLogoVariant = function (variant, fromLogoAuto, options) {
     variant = variant === 'none' ? 'none' : (variant === 'all' ? 'all' : (variant === 'square' ? 'square' : 'horizontal'));
+    var lpbnVariant = options && /^(?:square|horizontal)$/.test(String(options.lpbnVariant || ''))
+      ? String(options.lpbnVariant) : variant;
     if (fromLogoAuto) {
       var signature = logoVariantSignature();
       if (signature !== _logoVariantSignature) {
@@ -923,15 +929,15 @@
       if (variants.every(workorderBlocksAutoCheck)) return;
       variants.forEach(function (layout) {
         var currentVariant = layoutVariant(layout);
-        var next = variant === 'none' ? (pair.none ? currentVariant === 'none' : true) :
-          (variant === 'all' ? currentVariant !== 'none' : currentVariant === variant);
+        var pairVariant = /^lpbn(?:app|pc)$/.test(k) ? lpbnVariant : variant;
+        var next = pairVariant === 'none' ? (pair.none ? currentVariant === 'none' : true) :
+          (pairVariant === 'all' ? currentVariant !== 'none' : currentVariant === pairVariant);
         if (checked[layout.id] !== next) { checked[layout.id] = next; changed = true; }
         userTouched[layout.id] = true;
       });
     });
-    /* LPBN 是特例：同一裝置只能留一張。版型的一般 LPBN_APP／LPBN_PC
-       就是方 Logo 或無 Logo 版；只有橫 Logo 才改用「橫LOGO」版。
-       舊的「方LOGO」變體不再另外顯示，避免 APP／PC 同時出現兩張。 */
+    /* LPBN 是特例：同一裝置只留一張。方 Logo 優先選明確的「方LOGO」版；
+       橫 Logo 選「橫LOGO」版；沒有 Logo 時回到一般 LPBN_APP／LPBN_PC。 */
     ['APP', 'PC'].forEach(function (device) {
       var family = rows.map(function (r) { return r.layout; }).filter(function (layout) {
         var name = String((layout && (layout.name || layout.file)) || '').replace(/^.*[\\/]/, '').replace(/\.html$/i, '');
@@ -941,11 +947,13 @@
       var horizontal = family.find(function (layout) {
         return /(?:橫|横)(?:式|版)?logo|horizontal|landscape/i.test(String(layout.name || layout.file || ''));
       });
+      var square = family.find(function (layout) { return layoutVariant(layout) === 'square'; });
       var normal = family.find(function (layout) {
         var name = String(layout.name || layout.file || '').replace(/^.*[\\/]/, '').replace(/\.html$/i, '');
         return new RegExp('^LPBN_' + device + '$', 'i').test(name);
       });
-      var desired = variant === 'horizontal' ? horizontal : normal;
+      var desired = lpbnVariant === 'horizontal' ? horizontal :
+        (lpbnVariant === 'square' ? (square || normal) : normal);
       family.forEach(function (layout) {
         var next = !!desired && String(layout.id) === String(desired.id) && !workorderBlocksAutoCheck(layout);
         if (checked[layout.id] !== next) { checked[layout.id] = next; changed = true; }

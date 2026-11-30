@@ -241,9 +241,9 @@
     }
     function buildNoShadowVariant(product, msg){
       var meta = product && product.meta || {};
-      var baseSrc = (product && (product.baseSrc || meta.baseSrc)) || (msg && msg.baseSrc) || '';
+      var baseSrc = (msg && msg.baseSrc) || (product && (product.baseSrc || meta.baseSrc)) || '';
       if(!baseSrc) return Promise.resolve(null);
-      var rotate = Number(meta.rotate !== undefined ? meta.rotate : (msg && msg.rotate)) || 0;
+      var rotate = Number(msg && msg.rotate !== undefined ? msg.rotate : meta.rotate) || 0;
       rotate = ((rotate % 360) + 360) % 360;
       if(rotate > 180) rotate -= 360;
       rotate = Math.round(rotate * 10) / 10;
@@ -251,7 +251,7 @@
         if(!window._bnGroundShadow) throw new Error('商品影子引擎尚未載入');
         var draft = {
           src:baseSrc, baseSrc:baseSrc,
-          ratio:Number(product && product.ratio) || Number(msg && msg.ratio) || 1,
+          ratio:Number(msg && msg.ratio) || Number(product && product.ratio) || 1,
           meta:{rotate:rotate, baseSrc:baseSrc}
         };
         return window._bnGroundShadow.applyToProduct(draft, {enabled:false}).then(function(){
@@ -681,13 +681,13 @@
       if(/方|square|vertical|portrait/i.test(name)) return 'square';
       return '';
     }
-    function applyLogoLayoutVariant(mode){
+    function applyLogoLayoutVariant(mode, options){
       if(mode !== 'square' && mode !== 'horizontal') return false;
       /* BODA 等級外掛會接管排版清單的 checked／userTouched 狀態；
          優先走它的橋接 API，避免一般 Shopee 的 checked 更新在重繪時
          被 BODA 的等級預設值覆蓋。獨立 Shopee 沒有此 API，才走下方原本流程。 */
       if(typeof window.bnAutoSelectLogoVariant === 'function'){
-        return !!window.bnAutoSelectLogoVariant(mode, true);
+        return !!window.bnAutoSelectLogoVariant(mode, true, options);
       }
       if(typeof window.loadLayouts !== 'function') return false;
       var layouts = window.loadLayouts() || [];
@@ -713,11 +713,13 @@
           var anyActive = pair.square.some(getChecked) || pair.horizontal.some(getChecked);
           if(!anyActive) return;
         }
+        var pairMode = /^lpbn(?:app|pc)$/.test(key) && options && options.lpbnVariant
+          ? options.lpbnVariant : mode;
         pair.square.forEach(function(layout){
-          desiredById[layout.id] = mode === 'square';
+          desiredById[layout.id] = pairMode === 'square';
         });
         pair.horizontal.forEach(function(layout){
-          desiredById[layout.id] = mode === 'horizontal';
+          desiredById[layout.id] = pairMode === 'horizontal';
         });
       });
 
@@ -800,8 +802,11 @@
         ratio = Number(ratio);
         if(!(ratio > 0)) return false;
         logo.ratio = ratio;
-        if(ratio <= 1) return applyLogoLayoutVariant('square');
-        if(ratio > 1) return applyLogoLayoutVariant('horizontal');
+        /* 2026-11-30（反饋V5）：6:4～4:6 之間都算方 Logo，比 6:4 更寬才是橫 Logo */
+        logo.shape = logoShapeOf(ratio);
+        var detectedVariant = logo.shape === 'horizontal' ? 'horizontal' : 'square';
+        /* 單一 LOGO 的 LPBN 使用方 LOGO 模板；其他版位仍依素材比例選方／橫。 */
+        return applyLogoLayoutVariant(detectedVariant, { lpbnVariant: 'square' });
       }
 
       if(Number(logo.ratio) > 0) return Promise.resolve(applyRatio(logo.ratio));
@@ -939,10 +944,11 @@
       list.innerHTML='';
       window._bnLogos.forEach(function(lg,i){
         var row=document.createElement('div');row.className='bn-prod-item';
-        var img=document.createElement('img');img.src=lg.src;
+        var img=document.createElement('img');img.src=(lg.plate && lg.plateSrc) ? lg.plateSrc : lg.src;
         var name=document.createElement('span');name.textContent='Logo '+(i+1);
-        /* 恢復圓邊狀態 */
-        if(lg.round){ img.dataset.bnLogoRound='1'; img.style.borderRadius='50%'; }
+        /* 恢復「加圓邊和底色」狀態（縮圖直接顯示加好底色的圖） */
+        if(lg.plate){ img.dataset.bnLogoRound='1'; }
+        else if(lg.round){ img.dataset.bnLogoRound='1'; img.style.borderRadius='50%'; }
 
         /* 編輯按鈕：點了彈出四個選項 */
         /* ◀ ▶ 換位置箭頭 */
@@ -1023,17 +1029,20 @@
           });
         }
 
+        /* 2026-11-30（反饋V5）：「加圓邊」改為「加圓邊和底色」：
+           透明底補白色、本身有底色就吸那個顏色；方型 LOGO 用圓形、橫式 LOGO 用膠囊。預設關閉。 */
         var items = [
           { label:'裁切', action:'crop' },
-          { label:'加圓邊', action:'round' },
+          { label:'加圓邊和底色', action:'round' },
         ];
+        var menuLogo = window._bnLogos.find(function(x){return x.id===lid;});
 
         menu.innerHTML = '';
         items.forEach(function(item){
           if(item.hidden) return;
           var b = document.createElement('button');
           b.textContent = item.action === 'round'
-            ? (imgEl.dataset.bnLogoRound === '1' ? '取消圓邊' : '加圓邊')
+            ? ((menuLogo && (menuLogo.plate || menuLogo.round)) ? '取消圓邊和底色' : '加圓邊和底色')
             : item.label;
           b.style.cssText = 'display:block;width:100%;border:0;background:transparent;color:#fff;text-align:left;padding:7px 14px;font-size:13px;cursor:pointer;';
           b.addEventListener('mouseover', function(){ this.style.background='#2b2b2b'; });
@@ -1071,11 +1080,16 @@
             lo.src = newSrc;
             imgEl.src = newSrc;
             window._bnLogoDataUrl = window._bnLogos[0].src;
-            broadcast({type:'bn-logos', logos:window._bnLogos});
             loadImg(newSrc).then(function(img){
               lo.ratio = img.naturalWidth / img.naturalHeight;
+              lo.shape = logoShapeOf(lo.ratio);
+              /* 裁切後的方／橫可能改變：有開「加圓邊和底色」就依新圖重畫 */
+              return refreshLogoPlate(lo);
+            })['catch'](function(){ return lo; }).then(function(){
+              renderLogoList();
+              broadcast({type:'bn-logos', logos:window._bnLogos});
               syncLogoLayoutSelection();
-            })['catch'](function(){ syncLogoLayoutSelection(); });
+            });
           }
         });
       } else if(action === 'swap'){
@@ -1090,14 +1104,19 @@
           broadcast({type:'bn-logos', logos:window._bnLogos});
         }
       } else if(action === 'round'){
-        var isOn = imgEl.dataset.bnLogoRound === '1';
-        imgEl.dataset.bnLogoRound = isOn ? '' : '1';
-        imgEl.style.borderRadius  = isOn ? '' : '10px';
-        /* 把 round 狀態存進 _bnLogos */
+        /* 2026-11-30（反饋V5）：加圓邊和底色（取代舊的 10px 圓角）。
+           首頁LOGO牆／Campaign_Card 本來就有膠囊外框，版位端只把膠囊填成同一個底色、不再加圓或膠囊（見 layout-runtime）。 */
         var lo = window._bnLogos.find(function(x){return x.id===lid;});
-        if(lo) lo.round = !isOn;
-        broadcast({type:'bn-logos', logos:window._bnLogos});
-        renderLogoList();
+        if(!lo) return;
+        var turnOn = !(lo.plate || lo.round);
+        lo.round = false;
+        lo.plate = turnOn;
+        if(!lo.shape) lo.shape = logoShapeOf(lo.ratio);
+        refreshLogoPlate(lo).then(function(){
+          renderLogoList();
+          broadcast({type:'bn-logos', logos:window._bnLogos});
+          markStateDirty();
+        });
       } else if(action === 'delete'){
         window._bnLogos = window._bnLogos.filter(function(x){return x.id!==lid;});
         window._bnLogoDataUrl = window._bnLogos.length ? window._bnLogos[0].src : null;
@@ -1172,17 +1191,60 @@
 
        這是「加分功能」，所以每一層都留退路：plugin 載入失敗、canvas 被
        跨網域汙染、判斷不出邊界 → 一律回原圖，絕不擋住上傳。 */
-    function logoAutoTrimSrc(src){
+    /* 2026-11-30（反饋V5）：回傳完整結果（裁好的 src、內容比例、方／橫、底色類型與底色），
+       不是只回裁好的 src；失敗回 null。 */
+    function logoAutoTrimInfo(src){
       function run(){
         if(!window.BNLogoTrim) return Promise.resolve(null);
-        return window.BNLogoTrim.trim(src).then(function(r){
-          return (r && r.trimmed && r.src) ? r.src : null;
-        })['catch'](function(){ return null; });
+        return window.BNLogoTrim.trim(src)['catch'](function(){ return null; });
       }
       if(window.BNLogoTrim) return run();
-      return loadScriptOnce('js/logo-autotrim-plugin.js')
+      return loadScriptOnce('js/logo-autotrim-plugin.js?v=20261130-v5')
         .then(run)['catch'](function(){ return null; });
     }
+    function logoAutoTrimSrc(src){
+      return logoAutoTrimInfo(src).then(function(r){
+        return (r && r.trimmed && r.src) ? r.src : null;
+      });
+    }
+    /* 把裁邊結果寫進 logo 物件：src 用裁好的、比例用 LOGO 實際內容的比例 */
+    function applyLogoTrimInfo(lg, info){
+      if(!lg || !info) return lg;
+      if(info.trimmed && info.src){ lg.src = info.src; lg.autoTrimmed = true; }
+      if(Number(info.ratio) > 0) lg.ratio = Number(info.ratio);
+      lg.shape = info.shape || logoShapeOf(lg.ratio);
+      lg.bgType = info.bgType || 'none';
+      lg.bgColor = info.bgColor || '';
+      return lg;
+    }
+    /* 方／橫：6:4～4:6 之間都算方（與 BNLogoTrim.classify 相同規則） */
+    function logoShapeOf(ratio){
+      if(window.BNLogoTrim && window.BNLogoTrim.classify) return window.BNLogoTrim.classify(ratio);
+      ratio = Number(ratio);
+      return ratio > 1.5 + 1e-6 ? 'horizontal' : 'square';
+    }
+    /* 「加圓邊和底色」的底色：透明底／照片底補白色；本身有底色（白或單色）就吸那個顏色 */
+    function logoPlateColor(lg){
+      return (lg && (lg.bgType === 'solid' || lg.bgType === 'white') && /^#[0-9a-f]{6}$/i.test(lg.bgColor || '')) ? lg.bgColor : '#ffffff';
+    }
+    /* 依目前的 src／方橫／底色重畫「加圓邊和底色」的圖（只存在記憶體：暫存檔不存 plateSrc，載入時重畫） */
+    function refreshLogoPlate(lg){
+      if(!lg || !lg.plate){ if(lg) delete lg.plateSrc; return Promise.resolve(lg); }
+      function run(){
+        lg.plateColor = logoPlateColor(lg);
+        return window.BNLogoTrim.plate(lg.src, { shape: lg.shape || logoShapeOf(lg.ratio), color: lg.plateColor })
+          .then(function(out){ lg.plateSrc = out; return lg; });
+      }
+      if(window.BNLogoTrim && window.BNLogoTrim.plate) return run();
+      return loadScriptOnce('js/logo-autotrim-plugin.js?v=20261130-v5').then(run)['catch'](function(){ return lg; });
+    }
+    function refreshAllLogoPlates(){
+      return Promise.all((window._bnLogos || []).map(function(lg){
+        if(lg && lg.plate && !lg.plateSrc) return refreshLogoPlate(lg);
+        return Promise.resolve(lg);
+      }));
+    }
+    window._bnRefreshAllLogoPlates = refreshAllLogoPlates;
 
     /* 回傳 Promise，讓多檔上傳可以「一張處理完再處理下一張」，
        維持使用者選檔的順序（去白邊是非同步的，同時併發跑完成順序不保證，
@@ -1190,19 +1252,21 @@
     function doLoadLogo(file){
       if(window._bnLogos.length>=MAX_LOGOS)return Promise.resolve();
       return readFile(file).then(function(s){
-        return Promise.all([logoAutoTrimSrc(s), loadImg(s)['catch'](function(){ return null; })]).then(function(results){
-          var trimmed = results[0];
+        return Promise.all([logoAutoTrimInfo(s), loadImg(s)['catch'](function(){ return null; })]).then(function(results){
+          var trimInfo = results[0];
           var sourceImg = results[1];
           if(window._bnLogos.length>=MAX_LOGOS)return;
           var id='logo_'+Date.now()+'_'+(++_bnLogoSeq);
-          var lg={id:id,src:trimmed||s};
+          var lg={id:id,src:s};
           /* 保留剛上傳、還沒去邊的原圖：之後若要做「還原原圖」或除錯，
              不必請使用者重新上傳。 */
           lg.uploadSrc=s;
           if(sourceImg && sourceImg.naturalWidth && sourceImg.naturalHeight){
             lg.ratio=sourceImg.naturalWidth/sourceImg.naturalHeight;
           }
-          if(trimmed) lg.autoTrimmed=true;
+          /* 2026-11-30（反饋V5）：比例以裁掉留白後的 LOGO 實際內容為準（以前量的是原圖，方／橫會判錯） */
+          applyLogoTrimInfo(lg, trimInfo);
+          if(!lg.shape) lg.shape = logoShapeOf(lg.ratio);
           window._bnLogos.push(lg);
           window._bnLogoDataUrl=window._bnLogos[0].src;
           renderLogoList();
@@ -3788,7 +3852,8 @@
     function workorderAssetKey(item){
       item = item || {};
       var src = String(item.src || '');
-      return String(item.name || '') + '|' + src.length + '|' + workorderAssetHash(src);
+      return String(item.name || '') + '|' + src.length + '|' + workorderAssetHash(src) +
+        '|' + String(item.logoBg || '').trim().toLowerCase();
     }
     function isWorkorderLogoPlaceholder(item){
       var name = String(item && (item.name || item.fileName || item.filename || '') || '')
@@ -3874,9 +3939,13 @@
         });
       })); }) : Promise.resolve([]);
 
-      /* LOGO 比例要量實際圖片：BODA 傳來的素材沒有 ratio，若直接用 1 會永遠判成方版。 */
+      /* LOGO 比例要量實際圖片：BODA 傳來的素材沒有 ratio，若直接用 1 會永遠判成方版。
+         2026-11-30（反饋V5）：工單 LOGO 也先裁掉透明／白／有色留白，量 LOGO 實際內容的比例與底色。 */
       var logoJobs = replaceLogos ? Promise.all(logos.map(function(item){
-        return item.ratio ? Promise.resolve(item.ratio) : workorderAssetRatio(item.src);
+        return logoAutoTrimInfo(item.src).then(function(info){
+          if(info) return info;
+          return (item.ratio ? Promise.resolve(item.ratio) : workorderAssetRatio(item.src)).then(function(r){ return { ratio:r }; });
+        })['catch'](function(){ return { ratio: item.ratio || 1 }; });
       })) : Promise.resolve([]);
 
       var endorserJob = replaceEndorser ? buildWorkorderEndorserSlots(payload)['catch'](function(err){
@@ -3886,19 +3955,27 @@
 
       return Promise.all([productJobs, logoJobs, endorserJob]).then(function(jobResults){
         var productResults = jobResults[0];
-        var logoRatios = jobResults[1];
+        var logoInfos = jobResults[1];
         var endorserResult = jobResults[2];
         if(seq !== _bnWorkorderAssetApplySeq) return false;
 
         if(replaceLogos){
           window._bnLogos = logos.map(function(item, index){
-            return {
+            var lg = {
               id: 'wo_logo_' + Date.now() + '_' + index,
               src: item.src,
               baseSrc: item.baseSrc || item.src,
               name: item.name || '',
-              ratio: logoRatios[index] || 1
+              ratio: 1
             };
+            applyLogoTrimInfo(lg, logoInfos[index] || null);
+            if(!(Number(lg.ratio) > 0)) lg.ratio = 1;
+            if(!lg.shape) lg.shape = logoShapeOf(lg.ratio);
+            /* MS 主頁對有色底 LOGO 已取樣過底色（logoBg）：本頁判斷不出底色時拿來用 */
+            if((!lg.bgType || lg.bgType === 'none') && /^#[0-9a-f]{6}$/i.test(String(item.logoBg || ''))){
+              lg.bgType = 'solid'; lg.bgColor = item.logoBg;
+            }
+            return lg;
           });
           window._bnLogoDataUrl = window._bnLogos.length ? window._bnLogos[0].src : null;
           window._bnLogoLayouts = {};
@@ -4824,9 +4901,9 @@
               return;
             }
             cb(fallback || dataUrl, !!fallback);
-          }catch(e){ cb(dataUrl, false); }
+          }catch(e){ cb(opts && opts.mustMeetLimit ? null : dataUrl, false); }
         };
-        img.onerror = function(){ cb(dataUrl, false); };
+        img.onerror = function(){ cb(opts && opts.mustMeetLimit ? null : dataUrl, false); };
         img.src = dataUrl;
       }
 
@@ -5120,8 +5197,17 @@
     window._bnBroadcastLogos = function(){
       /* 還原／廣播狀態時保留已儲存或使用者手動調整的版位選擇。 */
       if(window._bnLogos && window._bnLogos.length){
+        var needPlate = window._bnLogos.some(function(lg){ return lg && lg.plate && !lg.plateSrc; });
         broadcast({type:'bn-logos', logos:window._bnLogos,
           logoLayoutById:window._bnLogoLayouts || {}});
+        /* 暫存檔不存「加圓邊和底色」的圖：還原後重畫完再送一次 */
+        if(needPlate){
+          refreshAllLogoPlates().then(function(){
+            renderLogoList();
+            broadcast({type:'bn-logos', logos:window._bnLogos,
+              logoLayoutById:window._bnLogoLayouts || {}});
+          });
+        }
       }
     };
     /* 暫存還原 Campaign Card 專屬素材後重新送給各版位（沒有素材時送空的，版位會移除舊的） */
