@@ -313,6 +313,7 @@ html, body { height: 100%; background: var(--bg0); color: var(--text);
 .preview-block-body {
   position: relative; overflow: visible; /* 不裁切 */
 }
+.preview-block-ar .preview-block-body { margin-inline: auto; }
 .preview-block-body iframe {
   border: none; display: block;
   transform-origin: top left;
@@ -1881,7 +1882,9 @@ function renderPreviews() {
     var block = document.createElement('div');
     block.className = 'preview-block';
     block.dataset.id = l.id;
-    if (/campaign[ _-]*card/i.test(String(l.file || l.name || ''))) block.classList.add('preview-block-campaign-card');
+    var layoutFile = String(l.file || l.name || '');
+    if (/campaign[ _-]*card/i.test(layoutFile)) block.classList.add('preview-block-campaign-card');
+    if (/^ar(?:_logo)?(?:\.html)?$/i.test(layoutFile)) block.classList.add('preview-block-ar');
 
     /* 版位 iframe 不一次全開：先放佔位（依已知尺寸預留高度），捲到附近才載入（bnLazyActivate）。
        每個版位 iframe 都會各自解碼商品／LOGO／代言人圖，二三十個同時開很吃記憶體。 */

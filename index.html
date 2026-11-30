@@ -30221,7 +30221,7 @@ function bindMaintControls() {
 /* 2026-11-19：曝光資源（shopee2）已併進本專案的 shopee2/ 資料夾，本機與 GitLab Pages
    都讀同一份、同網域，不再連 GitHub。外掛仍從 MS/jbp/js 載入，不應從 shopee2 內尋找。 */
 var EXPOSURE_PLUGIN_BASE_LOCAL = new URL('jbp/js/', new URL('./', location.href)).href;
-var EXPOSURE_SRC = 'shopee2/index.html?host=boda&pluginBase=' + encodeURIComponent(EXPOSURE_PLUGIN_BASE_LOCAL) + '&v=20261130-lpbn-logo';
+var EXPOSURE_SRC = 'shopee2/index.html?host=boda&pluginBase=' + encodeURIComponent(EXPOSURE_PLUGIN_BASE_LOCAL) + '&v=20261130-ar-center';
 var exposureLoaded = false;
 var exposureChildLoading = false; /* iframe 內仍在載入字體／畫布時，父頁不可提早收起提示。 */
 var exposureChildLoadingFallbackTimer = 0;
