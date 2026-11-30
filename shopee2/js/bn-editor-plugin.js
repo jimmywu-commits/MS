@@ -681,13 +681,13 @@
       if(/方|square|vertical|portrait/i.test(name)) return 'square';
       return '';
     }
-    function applyLogoLayoutVariant(mode, options){
+    function applyLogoLayoutVariant(mode){
       if(mode !== 'square' && mode !== 'horizontal') return false;
       /* BODA 等級外掛會接管排版清單的 checked／userTouched 狀態；
          優先走它的橋接 API，避免一般 Shopee 的 checked 更新在重繪時
          被 BODA 的等級預設值覆蓋。獨立 Shopee 沒有此 API，才走下方原本流程。 */
       if(typeof window.bnAutoSelectLogoVariant === 'function'){
-        return !!window.bnAutoSelectLogoVariant(mode, true, options);
+        return !!window.bnAutoSelectLogoVariant(mode, true);
       }
       if(typeof window.loadLayouts !== 'function') return false;
       var layouts = window.loadLayouts() || [];
@@ -713,13 +713,11 @@
           var anyActive = pair.square.some(getChecked) || pair.horizontal.some(getChecked);
           if(!anyActive) return;
         }
-        var pairMode = /^lpbn(?:app|pc)$/.test(key) && options && options.lpbnVariant
-          ? options.lpbnVariant : mode;
         pair.square.forEach(function(layout){
-          desiredById[layout.id] = pairMode === 'square';
+          desiredById[layout.id] = mode === 'square';
         });
         pair.horizontal.forEach(function(layout){
-          desiredById[layout.id] = pairMode === 'horizontal';
+          desiredById[layout.id] = mode === 'horizontal';
         });
       });
 
@@ -779,14 +777,24 @@
       if(changed){ markStateDirty(); }
       return changed;
     }
+    function currentLogoLayoutVariant(){
+      var logos = window._bnLogos || [];
+      if(!logos.length) return 'none';
+      if(logos.length > 1) return 'horizontal';
+      var logo = logos[0];
+      if(!logo) return '';
+      if(Number(logo.ratio) > 0) return logoShapeOf(logo.ratio);
+      return logo.shape === 'square' || logo.shape === 'horizontal' ? logo.shape : '';
+    }
+    window._bnGetLogoLayoutVariant = currentLogoLayoutVariant;
+
     function syncLogoLayoutSelection(){
       var seq = ++_bnLogoLayoutSelectSeq;
       var manualRevision = Number(window._bnLogoLayoutManualRevision) || 0;
       var logos = window._bnLogos || [];
       applyNoLogoLayoutSelection(logos.length > 0);
       if(!logos.length){
-        /* BODA 的 LPBN 一般版同時承擔方 Logo／無 Logo；沒有 Logo 時
-           也要通知等級外掛收旂同組其他變體。 */
+        /* 沒有 LOGO 時，等級外掛會切回一般 LPBN_APP／LPBN_PC。 */
         if(typeof window.bnAutoSelectLogoVariant === 'function'){
           return Promise.resolve(!!window.bnAutoSelectLogoVariant('none', true));
         }
@@ -804,9 +812,7 @@
         logo.ratio = ratio;
         /* 2026-11-30（反饋V5）：6:4～4:6 之間都算方 Logo，比 6:4 更寬才是橫 Logo */
         logo.shape = logoShapeOf(ratio);
-        var detectedVariant = logo.shape === 'horizontal' ? 'horizontal' : 'square';
-        /* 單一 LOGO 的 LPBN 使用方 LOGO 模板；其他版位仍依素材比例選方／橫。 */
-        return applyLogoLayoutVariant(detectedVariant, { lpbnVariant: 'square' });
+        return applyLogoLayoutVariant(logo.shape);
       }
 
       if(Number(logo.ratio) > 0) return Promise.resolve(applyRatio(logo.ratio));

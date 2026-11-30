@@ -592,6 +592,7 @@
     (typeof window.loadLayouts === 'function' ? window.loadLayouts() : []).forEach(function (l) {
       if (!allow[l.id]) checked[l.id] = false;
     });
+    enforceLpbnSingleVariant(plan);
   }
 
   function additionalSlotFamilyKey(name) {
@@ -685,16 +686,9 @@
     if (/(橫(?:式|版)?logo|橫logo|horizontal|landscape)/i.test(s)) return 'horizontal';
     return '';
   }
-  /* 跟 bn-editor-plugin 的 syncLogoLayoutSelection 同一套規則：沒有 LOGO → 無 LOGO 版；
-     2 顆以上或 1 顆寬 > 高 → 橫版；1 顆高 >= 寬 → 方版。尺寸還沒量到時回傳空字串。 */
   function currentLogoVariantMode() {
-    var logos = window._bnLogos || [];
-    if (!logos.length) return 'none';
-    if (logos.length > 1) return 'horizontal';
-    var ratio = Number(logos[0] && logos[0].ratio);
-    if (ratio > 1) return 'horizontal';
-    if (ratio > 0) return 'square';
-    return '';
+    if (typeof window._bnGetLogoLayoutVariant === 'function') return window._bnGetLogoLayoutVariant();
+    return (window._bnLogos || []).length ? '' : 'none';
   }
   function pickLogoVariantMembers(members, mode) {
     var picks = {};
@@ -756,31 +750,37 @@
   window.closeAdditionalSlots = closeAdditionalSlots;
   window.applyAdditionalSlots = applyAdditionalSlots;
 
+  /* 依目前 LOGO 選模板；家族的勾選沿用工單、使用者選擇或暫存。 */
   function enforceLpbnSingleVariant(plan) {
+    var mode = currentLogoVariantMode();
+    if (!mode) return false;
     var checked = window.checked || (window.checked = {});
-    var logoCount = (window._bnLogos || []).length;
-    ['APP', 'PC'].forEach(function (device) {
-      var family = plan.rows.filter(function (r) {
-        var name = String(r.layout && (r.layout.file || r.layout.name) || '').replace(/^.*[\\/]/, '').replace(/\.html$/i, '');
-        return new RegExp('^LPBN_' + device + '(?:$|[方橫横無])', 'i').test(name);
+    var families = { APP: {}, PC: {} };
+    plan.rows.forEach(function (r) {
+      if (!r.layout) return;
+      var file = String(r.layout.file || r.layout.name || '').replace(/^.*[\\/]/, '');
+      var match = /^LPBN_(APP|PC)(方LOGO|橫LOGO)?(?:\.html)?$/i.exec(file);
+      if (!match) return;
+      var variant = match[2] ? (match[2][0] === '方' ? 'square' : 'horizontal') : 'none';
+      families[match[1].toUpperCase()][variant] = r.layout;
+    });
+    var changed = false;
+    Object.keys(families).forEach(function (device) {
+      var family = families[device];
+      var variants = [family.none, family.square, family.horizontal].filter(Boolean);
+      var active = variants.find(function (layout) {
+        return checked[layout.id] && !workorderBlocksAutoCheck(layout);
       });
-      if (!family.length) return;
-      var normal = family.find(function (r) {
-        var name = String(r.layout.file || r.layout.name || '').replace(/^.*[\\/]/, '').replace(/\.html$/i, '');
-        return name.toUpperCase() === 'LPBN_' + device;
-      });
-      var desired = normal;
-      if (logoCount === 1) {
-        desired = family.find(function (r) { return /方(?:式|版)?logo/i.test(r.layout.file || r.layout.name); }) || normal;
-      } else if (logoCount > 1) {
-        desired = family.find(function (r) { return /(?:橫|横)(?:式|版)?logo/i.test(r.layout.file || r.layout.name); });
-      }
-      family.forEach(function (r) {
-        var next = !!desired && String(r.layout.id) === String(desired.layout.id) && !workorderBlocksAutoCheck(r.layout);
-        checked[r.layout.id] = next;
-        userTouched[r.layout.id] = true;
+      if (!active) return;
+      var desired = family[mode] || family.none || active;
+      variants.forEach(function (layout) {
+        var next = layout === desired && !workorderBlocksAutoCheck(layout);
+        if (!!checked[layout.id] !== next) changed = true;
+        checked[layout.id] = next;
+        userTouched[layout.id] = true;
       });
     });
+    return changed;
   }
 
   function myRenderChecks() {
@@ -791,7 +791,6 @@
     var plan = planForLevel();
     updateAdditionalSlotsButton(plan);
     syncChecked(plan);
-    enforceLpbnSingleVariant(plan);
     var checked = window.checked || {};
     /* 工單等級沒有、工單未勾選，或 Logo 方／橫尺寸不符的版型都不顯示。
        plan 仍保留完整可用清單給程式同步，這裡只篩選工具列的可見項目。 */
@@ -897,10 +896,8 @@
     if (typeof window.renderPreviews === 'function') window.renderPreviews();
   }
 
-  window.bnAutoSelectLogoVariant = function (variant, fromLogoAuto, options) {
+  window.bnAutoSelectLogoVariant = function (variant, fromLogoAuto) {
     variant = variant === 'none' ? 'none' : (variant === 'all' ? 'all' : (variant === 'square' ? 'square' : 'horizontal'));
-    var lpbnVariant = options && /^(?:square|horizontal)$/.test(String(options.lpbnVariant || ''))
-      ? String(options.lpbnVariant) : variant;
     if (fromLogoAuto) {
       var signature = logoVariantSignature();
       if (signature !== _logoVariantSignature) {
@@ -908,54 +905,27 @@
         _logoVariantManualOverride = false;
       }
     }
-    var groups = {}, rows = planForLevel().rows || [];
-    function layoutVariant(layout) {
-      var s = String((layout && (layout.name || layout.file)) || '');
-      if (/(無logo|no[-_ ]?logo)/i.test(s)) return 'none';
-      if (/(方式logo|方(?:式|版)?logo|方logo|square|vertical|portrait)/i.test(s)) return 'square';
-      if (/(橫(?:式|版)?logo|橫logo|horizontal|landscape)/i.test(s)) return 'horizontal';
-      return '';
-    }
+    var plan = planForLevel(), groups = {};
     function pairKey(layout) { return normKey(String((layout && (layout.name || layout.file)) || '').replace(/\.html$/i, '').replace(/無logo|no[-_ ]?logo|方式logo|方(?:式|版)?logo|方logo|橫(?:式|版)?logo|橫logo|square|vertical|portrait|horizontal|landscape/gi, '')); }
-    rows.forEach(function (r) { var v = r.layout && layoutVariant(r.layout), k = r.layout && pairKey(r.layout); if (!v || !k) return; if (!groups[k]) groups[k] = {}; groups[k][v] = r.layout; });
-    var checked = window.checked || (window.checked = {}), changed = false;
+    plan.rows.forEach(function (r) {
+      var key = pairKey(r.layout), mode = logoVariantOf(r.layout);
+      if (!key || !mode || /^lpbn(?:app|pc)$/.test(key)) return;
+      if (!groups[key]) groups[key] = {};
+      groups[key][mode] = r.layout;
+    });
+    var checked = window.checked || (window.checked = {});
+    var changed = enforceLpbnSingleVariant(plan);
     Object.keys(groups).forEach(function (k) {
       var pair = groups[k];
-      /* LPBN 方／橫版必須始終符合目前 Logo 尺寸；其他版位仍尊重使用者手動選版。 */
-      if (_logoVariantManualOverride && !/^lpbn(?:app|pc)$/.test(k)) return;
+      if (_logoVariantManualOverride) return;
       var variants = [pair.none, pair.square, pair.horizontal].filter(Boolean);
       if (!variants.length || (!pair.none && (!pair.square || !pair.horizontal))) return;
       /* 工單總覽沒列到的版位（已取消勾選）：自動選 LOGO 版本時不要再勾回來。 */
       if (variants.every(workorderBlocksAutoCheck)) return;
       variants.forEach(function (layout) {
-        var currentVariant = layoutVariant(layout);
-        var pairVariant = /^lpbn(?:app|pc)$/.test(k) ? lpbnVariant : variant;
-        var next = pairVariant === 'none' ? (pair.none ? currentVariant === 'none' : true) :
-          (pairVariant === 'all' ? currentVariant !== 'none' : currentVariant === pairVariant);
-        if (checked[layout.id] !== next) { checked[layout.id] = next; changed = true; }
-        userTouched[layout.id] = true;
-      });
-    });
-    /* LPBN 是特例：同一裝置只留一張。方 Logo 優先選明確的「方LOGO」版；
-       橫 Logo 選「橫LOGO」版；沒有 Logo 時回到一般 LPBN_APP／LPBN_PC。 */
-    ['APP', 'PC'].forEach(function (device) {
-      var family = rows.map(function (r) { return r.layout; }).filter(function (layout) {
-        var name = String((layout && (layout.name || layout.file)) || '').replace(/^.*[\\/]/, '').replace(/\.html$/i, '');
-        return new RegExp('^LPBN_' + device + '(?:$|[方橫横無])', 'i').test(name);
-      });
-      if (!family.length) return;
-      var horizontal = family.find(function (layout) {
-        return /(?:橫|横)(?:式|版)?logo|horizontal|landscape/i.test(String(layout.name || layout.file || ''));
-      });
-      var square = family.find(function (layout) { return layoutVariant(layout) === 'square'; });
-      var normal = family.find(function (layout) {
-        var name = String(layout.name || layout.file || '').replace(/^.*[\\/]/, '').replace(/\.html$/i, '');
-        return new RegExp('^LPBN_' + device + '$', 'i').test(name);
-      });
-      var desired = lpbnVariant === 'horizontal' ? horizontal :
-        (lpbnVariant === 'square' ? (square || normal) : normal);
-      family.forEach(function (layout) {
-        var next = !!desired && String(layout.id) === String(desired.id) && !workorderBlocksAutoCheck(layout);
+        var currentVariant = logoVariantOf(layout);
+        var next = variant === 'none' ? (pair.none ? currentVariant === 'none' : true) :
+          (variant === 'all' ? currentVariant !== 'none' : currentVariant === variant);
         if (checked[layout.id] !== next) { checked[layout.id] = next; changed = true; }
         userTouched[layout.id] = true;
       });
