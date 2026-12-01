@@ -12097,6 +12097,9 @@ function parseLayoutTemplateWorkbook(wb) {
     /* 2026-11-30（反饋V5）：新版工單的券內文案標籤寫成「蝦皮券文案／賣家券文案／商城券文案／品牌券文案」，
        以前不認得就整列略過，券面停在模板預設字（一排最多$6字）。視為券內「文案」，依欄位位置對到左／右券。 */
     if (/^(?:蝦皮|賣家|商城|品牌|信用卡)?券文案\d*$/.test(text)) return '文案';
+    /* 2026-12-01：C-1-4／C-1-5 新版工單的券內小字寫成「蝦皮券案型」（限4字），比照「案型」。
+       真正對到哪個欄位由下方 C-1-4／C-1-5 的對照處理（文案＝上方大字、案型＝券內小字）。 */
+    if (/^(?:蝦皮|賣家|商城|品牌|信用卡)?券案型\d*$/.test(text)) return '文案';
     if (text === 'CTA文字') return 'CTA';
     return text;
   }
@@ -12360,8 +12363,17 @@ function parseLayoutTemplateWorkbook(wb) {
           'MSBN-C-1-5': { promo: ['promo2', 'promo'], copy: ['copy2', 'copy'] }
         }[bareFile];
         var promoColumnIndex = 0, copyColumnIndex = 0;
+        var isCouponCopyPromoLayout = /^MSBN-C-1-[45]$/i.test(bareFile);
         function rawEntryLabel(entry) {
-          return stripLabelAnnotation(String(entry.displayLabel || '')).replace(/\r/g, '').split('\n')[0].trim();
+          var label = stripLabelAnnotation(String(entry.displayLabel || '')).replace(/\r/g, '').split('\n')[0].trim();
+          /* 2026-12-01：新版工單 C-1-4／C-1-5 寫成「蝦皮券文案」（限6字＝卡片上方兩行大字）、
+             「蝦皮券案型」（限4字＝券內兩行小字）。以前「蝦皮券文案」被當成券內文案、
+             「蝦皮券案型」不認得，匯入後上方大字和券內小字就對調了。 */
+          if (isCouponCopyPromoLayout) {
+            if (/^(?:蝦皮|賣家|商城|品牌|信用卡)?券文案\d*$/.test(label)) return '文案';
+            if (/^(?:蝦皮|賣家|商城|品牌|信用卡)?券案型\d*$/.test(label)) return '案型';
+          }
+          return label;
         }
         /* 只處理新版命名（有「案型」、沒有「促標」）；舊工單的「促標／文案」維持原本對照。 */
         var allRawLabels = [];
