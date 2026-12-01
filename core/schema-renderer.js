@@ -190,6 +190,18 @@
     var at = text.indexOf('\n');
     return at >= 0 && text.slice(at + 1).trim() !== '';
   }
+  function canvasPlusSvg() {
+    return '<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" style="display:block;pointer-events:none;">' +
+      '<path d="M5 0.5V9.5M0.5 5H9.5" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>' +
+      '</svg>';
+  }
+  function emptyFieldButtonHtml(kind, key, label) {
+    var title = (kind === 'text' ? '輸入' : '新增') + label;
+    return '<button type="button" class="bn-empty-field-plus" data-bn-edit-only="1"' +
+      ' data-bn-empty-field-add="' + kind + '" data-bn-empty-field-key="' + esc(key) + '"' +
+      ' data-bn-empty-field-label="' + esc(label) + '" title="' + esc(title) + '" aria-label="' + esc(title) + '">' +
+      canvasPlusSvg() + '</button>';
+  }
   /* 「+」加回第二行的按鈕標記。符號用 SVG 兩條線畫在 18px 的底色塊正中央，
      不再用字型的 "+" 字形，避免字型上下基線不一致造成偏移。 */
   function addLineButtonHtml(fieldKey) {
@@ -198,9 +210,7 @@
       'display:flex;align-items:center;justify-content:center;' +
       'cursor:pointer;pointer-events:auto;' +
       'background:rgba(0,0,0,.45);border-radius:3px;z-index:2;user-select:none;" title="加回第二行">' +
-      '<svg width="10" height="10" viewBox="0 0 10 10" style="display:block;pointer-events:none;">' +
-      '<path d="M5 0.5V9.5M0.5 5H9.5" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>' +
-      '</svg></span>';
+      canvasPlusSvg() + '</span>';
   }
   function isMsbnC15ProductBoundary(schemaId, fieldKey) {
     return /^msbn_C_1_5$/i.test(String(schemaId || '')) && /^productImg$/i.test(String(fieldKey || ''));
@@ -1619,11 +1629,15 @@
     }
 
     var content = '';
+    var emptyFieldButton = '';
+    var editOnlyField = !!layer._emptyFieldOnly;
+    var emptyFieldButtons = opts && opts.emptyFieldButtons;
     var editableTextInner = null;
     /* fixedImage：版型內建且不允許替換的圖（例如 C 系列蝦皮購物 LOGO、
        C-1-4 中間的 3C 家電圖）。這種圖不建立欄位、不接受拖放，也不提供
        滾輪縮放或滑鼠拖曳；永遠只畫 block.json 的 defaultSrc。 */
     var fieldKey = layer.fixedImage ? null : resolveFieldKey(layer, fieldPrefix);
+    var blankFieldText = editOnlyField || (fieldKey && String(data[fieldKey] == null ? '' : data[fieldKey]).trim() === '');
     /* 匯入工單畫布可直接點顏色圖層叫出色盤。
        圓形色塊預設可點；其他形狀只有明確標 canvasColorEditable:true 才開啟，
        避免一般底色矩形擋住底下的圖片拖放區。 */
@@ -1695,12 +1709,12 @@
          圖片是疊在它上面，所以放了圖之後底色還是要留著；
          一般商品圖框的底色只是佔位用的灰底，一放圖就該完全消失。 */
       var keepBg = layer.keepBgWithImage || !!layer.bgField;
-      if (layer.boundaryOnly) {
+      if (layer.boundaryOnly || editOnlyField) {
         /* 隱形邊界框：同編號的曝品／贈品其中一格已有圖時，空的那格不畫佔位卡，
            但仍以透明框留在畫布上並帶 data-img-field。image-layout 會把同編號的框
            聯集成共同可移動範圍，圖片才能拖到對方的預設空間；框本身也仍可接受拖放。 */
         style.push('background:transparent');
-        style.push('pointer-events:auto');
+        style.push('pointer-events:' + (editOnlyField ? 'none' : 'auto'));
         content = '';
       } else {
       if (imgBgColor && (!url || keepBg) && !layer._noPlate) style.push('background-color:' + imgBgColor);
@@ -1719,11 +1733,9 @@
       }
       }
       if (!url && !layer.boundaryOnly) {
-        /* 尚未上傳圖片：不畫 <img>（不會出現破圖跟滾輪提示文字），改放柔和的佔位卡 */
-        style.push('display:flex');
-        style.push('align-items:center');
-        style.push('justify-content:center');
-        style.push('overflow:hidden');
+        /* 尚未上傳圖片：不畫 <img>（不會出現破圖跟滾輪提示文字），改放柔和的佔位卡。
+           空欄位的「＋」只給文字類欄位，圖片欄（圖片、曝品圖、贈品圖）維持佔位卡。 */
+        style.push('display:flex', 'align-items:center', 'justify-content:center', 'overflow:hidden');
         content = imagePlaceholderHtml(layer, rawUrl);
       }
       /* 有圖片時預設「不裁切」：滾輪放大、拖曳移動都可以超出這個範圍，
@@ -1877,6 +1889,9 @@
           style.push('--bn-cta-triangle-color:' + ctaTriangleColor);
           style.push('--bn-cta-triangle-width:' + px(Number(layer._ctaTriangleWidth) || 0));
           style.push('--bn-cta-triangle-height:' + px(Number(layer._ctaTriangleHeight) || 0));
+          /* 整組（文字＋三角形）套了 ctaText 的光學修正（往上 3px），那是給文字用的；
+             三角形要抵銷回去，才會落在 CTA 底色的正中央。工單留空、畫布才填字也是同一組。 */
+          style.push('--bn-cta-triangle-shift:' + px(-(Number(ctaOpticalY) || 0)));
         }
       }
       if (isDynamicRowCentered) {
@@ -1916,10 +1931,10 @@
          沒關掉的話，圖片拖到那個位置會落在文字圖層上，圖片框的 drop 事件根本收不到，
          看起來就是「這個框拖不進去」。 */
       if (!fieldKey) style.push('pointer-events:none');
-      var dataText = fieldKey ? data[fieldKey] : null;
+      var dataText = editOnlyField ? '' : (fieldKey ? data[fieldKey] : null);
       var designDefaultText = opts && opts.designTextDefaults && layer.designText != null &&
         String(layer.designText).trim() ? layer.designText : layer.default;
-      var useDesignDefault = opts && opts.designTextDefaults && layer.designText != null &&
+      var useDesignDefault = opts && opts.designTextDefaults && !(emptyFieldButtons && blankFieldText) && layer.designText != null &&
         (dataText == null || String(dataText).trim() === '' ||
          (layer.default != null && String(dataText).trim() === String(layer.default).trim()));
       var text = fieldKey
@@ -1936,16 +1951,17 @@
       content = esc(text || '');
     }
 
-    var isEmptyEditableText = !!(fieldKey && opts && opts.editable && layer.type === 'text' &&
-      String(data[fieldKey] == null ? '' : data[fieldKey]).trim() === '');
+    var isEditableText = !!(fieldKey && opts && opts.editable && layer.type === 'text');
+    var isEmptyEditableText = isEditableText && blankFieldText;
     var isDesignDefaultEditableText = !!(fieldKey && opts && opts.editable && opts.designTextDefaults &&
       layer.type === 'text' && layer.designText != null && useDesignDefault);
     if (isDesignDefaultEditableText) style.push('opacity:0.1');
     var attrs = '';
     var renderClassNames = [];
     if (isInlineCtaText) renderClassNames.push('bn-cta-inline-group');
-    if (isEmptyEditableText) renderClassNames.push('bn-empty-text-placeholder');
-    if (opts && opts.editable && layer.type === 'text' && fieldKey) {
+    if (isEmptyEditableText && !emptyFieldButtons) renderClassNames.push('bn-empty-text-placeholder');
+    if (editOnlyField) renderClassNames.push('bn-empty-field-overlay');
+    if (isEditableText) {
       /* 可以直接在畫布上點擊編輯：contenteditable + 記住對應的欄位key，
          外部（例如匯入工單頁面）監聽 input/blur 事件時可以用 data-field 取值寫回資料。
 
@@ -1984,7 +2000,7 @@
           ]
       };
       /* MSBN 圓標文字刪光：內層顯示「＋」（CSS :empty::before），點下去就能重新打字 */
-      if (isMsbnSchema(opts) && directColorRole === 'badgeText' && badgeTextIsCleared(layer, data, fieldPrefix)) {
+      if (!emptyFieldButtons && isMsbnSchema(opts) && directColorRole === 'badgeText' && badgeTextIsCleared(layer, data, fieldPrefix)) {
         editableTextInner.attrs += ' data-bn-badge-plus="1" title="點擊輸入圓標文字"';
       }
       /* 外層不接收滑鼠，避免點擊空白處時把焦點落在不可編輯的容器上；
@@ -2008,6 +2024,11 @@
         ' data-theme-color-kind="' + (layer.type === 'text' ? 'text' : 'background') + '"';
     }
     if (renderClassNames.length) attrs += ' class="' + renderClassNames.join(' ') + '"';
+    if (editOnlyField) attrs += ' data-bn-edit-only="1"';
+    if (isEditableText && emptyFieldButtons) {
+      attrs += ' data-bn-empty-field-text="1"';
+      if (isEmptyEditableText) emptyFieldButton = emptyFieldButtonHtml('text', fieldKey, layer.fieldLabel || fieldKey);
+    }
     if (isEmptyEditableText) attrs += ' data-bn-empty-text="1"';
     if (isEmptyEditableText && /^cta\d*$/i.test(String(fieldKey))) attrs += ' data-bn-empty-cta="1"';
     /* 警語跟著品名行數上下移：畫布直接編輯品名時由 syncSubareaWarnLift 即時調整。 */
@@ -2038,7 +2059,7 @@
        空的圖片框從 DOM 上認不出自己是哪個欄位 —— 匯入頁要做「拖曳圖片進畫布」
        就需要空框也認得出來（拖進去的通常正是還沒有圖的框）。
        同時附上中文欄位名，拖放時的提示文字可以直接用。 */
-    if (layer.type === 'image' && fieldKey && !layer.fixedImage) {
+    if (layer.type === 'image' && fieldKey && !layer.fixedImage && !editOnlyField) {
       attrs += ' data-img-field="' + esc(fieldKey) + '"' +
         ' data-img-label="' + esc(layer.fieldLabel || '圖片') + '"';
       if (isMsbnB1WhiteProductBoundary(opts && opts._schemaId, fieldKey) ||
@@ -2077,7 +2098,7 @@
       attrs += ' data-twoline-text="' + esc(fieldKey) + '"';
       if (!hasSecondLineText(data[fieldKey])) addLineBtn = addLineButtonHtml(fieldKey);
     }
-    return "<div" + attrs + " style='" + style.join(';') + ";'>" + content + addLineBtn + '</div>';
+    return "<div" + attrs + " style='" + style.join(';') + ";'>" + content + emptyFieldButton + addLineBtn + '</div>';
   }
 
   /* ── 沒填的欄位，空間讓給商品圖 ──────────────────────────────
@@ -2508,6 +2529,7 @@
       var renderOpts = {};
       Object.keys(opts || {}).forEach(function (k) { renderOpts[k] = opts[k]; });
       renderOpts._schemaId = schema.id;
+      renderOpts.emptyFieldButtons = !!(renderOpts.editable && renderOpts.emptyFieldButtons && /^(?:subarea|msbn)_/i.test(schema.id));
       renderOpts._schemaLayers = (schema.layers || []).slice();
       (schema.repeats || []).forEach(function (repeat) {
         renderOpts._schemaLayers = renderOpts._schemaLayers.concat(repeat.layers || []);
@@ -2560,10 +2582,19 @@
         var z = rank >= 0 ? String(imageLayerStackZ(layer, layer.field, imageLayerUrlOf(layer, layer.field, data), renderOpts)) : '';
         layerChunks.push({ html: chunk, rank: rank, z: z });
       }
+      function pushEmptyFieldOverlay(layer) {
+        /* 「＋」只給文字類欄位（文字、文案、圓標文字…），圖片與色塊不加。 */
+        if (!renderOpts.emptyFieldButtons || layer.type !== 'text' || layer.hidden || layer.fixedImage || !layer.field) return;
+        var overlay = Object.assign({}, layer, { _emptyFieldOnly: true });
+        layerChunks.push({ html: renderLayer(overlay, overlay.left, overlay.top, data, null, renderOpts), rank: -1 });
+      }
       (schema.layers || []).forEach(function (layer) {
         var dynamicLayer = dynamicRowLayerOf(layer, dynamicRows);
         if (!dynamicLayer) return;
-        if (absorb.skip.indexOf(layer) !== -1) return;
+        if (absorb.skip.indexOf(layer) !== -1) {
+          pushEmptyFieldOverlay(dynamicLayer);
+          return;
+        }
         var pairMatch = layer.type === 'image' && /^(productImg|giftImg)(\d*)$/.exec(String(layer.field || ''));
         if (pairMatch) {
           /* 曝品／贈品同編號為一對：原始框只是各自的預設擺放位置，可移動範圍永遠是兩框聯集。
@@ -2587,6 +2618,7 @@
             delete pairBoundary.aspectSource;
             delete pairBoundary.aspectBoxes;
             pushLayerHtml(pairBoundary, renderLayer(pairBoundary, pairBoundary.left, pairBoundary.top, data, null, renderOpts));
+            pushEmptyFieldOverlay(dynamicLayer);
             return;
           }
           if (partnerLayer && selfFilled && !partnerFilled) {
@@ -2606,6 +2638,7 @@
              雙向都成立：沒給贈品圖時曝品可移到贈品空間，沒給曝品時贈品也可移到曝品空間。 */
           var boundary = Object.assign({}, layer, { boundaryOnly: true });
           pushLayerHtml(boundary, renderLayer(boundary, boundary.left, boundary.top, data, null, renderOpts));
+          pushEmptyFieldOverlay(dynamicLayer);
           return;
         }
         var ti = absorb.targets.indexOf(layer);

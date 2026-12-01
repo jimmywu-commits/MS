@@ -225,12 +225,22 @@
     /* ── 廣播 ── */
     var _bnNoShadowVariantCache = new WeakMap();
     var _bnNoShadowFrameQueue = new WeakMap();
-    function isNoShadowTemplateFrame(frame){
-      var source = String(frame && (frame.getAttribute('src') || frame.src) || '');
-      try{ source += ' ' + decodeURIComponent(source); }catch(_){}
+    /* 只看版位檔名（不含 ?bnhash= 等參數；參數裡可能帶著別的版位名稱）＋版位標題 */
+    function templateFrameName(frame){
+      var source = String(frame && (frame.getAttribute('src') || frame.src) || '').split(/[?#]/)[0];
+      source = source.split('/').pop() || '';
+      try{ source = decodeURIComponent(source); }catch(_){}
       var block = frame && frame.closest ? frame.closest('.preview-block') : null;
       var title = block && block.querySelector('.pname') ? block.querySelector('.pname').textContent : '';
-      return /campaign_card|首頁logo牆/i.test(source + ' ' + title);
+      return source.replace(/\.html$/i, '') + ' ' + title;
+    }
+    function isNoShadowTemplateFrame(frame){
+      return /campaign_card|首頁logo牆/i.test(templateFrameName(frame));
+    }
+    /* 商品維持原始角度、不跟其他版位旋轉連動的版位：首頁LOGO牆、Campaign Card（同時不加影子），
+       以及 SearchICON_PRODUCT（影子照常，只是角度固定）。 */
+    function isFixedAngleTemplateFrame(frame){
+      return isNoShadowTemplateFrame(frame) || /searchicon_product/i.test(templateFrameName(frame));
     }
     function findProductForAsset(msg){
       var products = window._bnProducts || [];
@@ -239,14 +249,15 @@
       }
       return null;
     }
-    function buildNoShadowVariant(product, msg){
+    /* 固定角度版位用的商品圖：一律以 0°（原始角度）從 baseSrc 重新產生，不跟其他 BN 的旋轉連動。
+       keepShadow=false（首頁LOGO牆、Campaign Card）不加影子；true（SearchICON_PRODUCT）沿用商品目前的影子設定。 */
+    function buildFixedAngleVariant(product, msg, keepShadow){
       var meta = product && product.meta || {};
       var baseSrc = (msg && msg.baseSrc) || (product && (product.baseSrc || meta.baseSrc)) || '';
       if(!baseSrc) return Promise.resolve(null);
-      var rotate = Number(msg && msg.rotate !== undefined ? msg.rotate : meta.rotate) || 0;
-      rotate = ((rotate % 360) + 360) % 360;
-      if(rotate > 180) rotate -= 360;
-      rotate = Math.round(rotate * 10) / 10;
+      var rotate = 0;
+      var shadowCfg = keepShadow && meta.groundShadow ? JSON.parse(JSON.stringify(meta.groundShadow)) : {enabled:false};
+      var signature = baseSrc.length + ':' + baseSrc.slice(-48) + '|' + JSON.stringify(shadowCfg);
       function compose(){
         if(!window._bnGroundShadow) throw new Error('商品影子引擎尚未載入');
         var draft = {
@@ -254,20 +265,23 @@
           ratio:Number(msg && msg.ratio) || Number(product && product.ratio) || 1,
           meta:{rotate:rotate, baseSrc:baseSrc}
         };
-        return window._bnGroundShadow.applyToProduct(draft, {enabled:false}).then(function(){
+        return window._bnGroundShadow.applyToProduct(draft, shadowCfg).then(function(){
           return {src:draft.src, ratio:draft.ratio, productRect:draft.meta && draft.meta.productRect,
             rotate:rotate, baseSrc:baseSrc};
         });
       }
-      var cache = product && _bnNoShadowVariantCache.get(product);
-      if(cache && cache.baseSrc === baseSrc && cache.rotate === rotate) return cache.promise;
+      var mode = keepShadow ? 'shadow' : 'plain';
+      var byMode = product && _bnNoShadowVariantCache.get(product);
+      var cache = byMode && byMode[mode];
+      if(cache && cache.signature === signature) return cache.promise;
       var job = Promise.resolve(window._bnGroundShadow ? null :
         loadScriptOnce('js/bn-shadow-plugin.js?v=20261113-solid-body')).then(compose);
       if(product){
-        var entry = {baseSrc:baseSrc, rotate:rotate, promise:job};
-        _bnNoShadowVariantCache.set(product, entry);
+        if(!byMode){ byMode = {}; _bnNoShadowVariantCache.set(product, byMode); }
+        var entry = {signature:signature, promise:job};
+        byMode[mode] = entry;
         job = job.catch(function(error){
-          if(_bnNoShadowVariantCache.get(product) === entry) _bnNoShadowVariantCache.delete(product);
+          if(byMode[mode] === entry) delete byMode[mode];
           throw error;
         });
         entry.promise = job;
@@ -297,7 +311,8 @@
     }
     function sendFrameMessage(frame, msg){
       if(!frame || !frame.contentWindow) return Promise.resolve(false);
-      var noShadowFrame = isNoShadowTemplateFrame(frame);
+      var noShadowFrame = isFixedAngleTemplateFrame(frame);
+      var keepShadow = !isNoShadowTemplateFrame(frame);
       var productAssetMessage = msg && (msg.type === 'bn-product-add' || msg.type === 'bn-product-update-image');
       var orderedMessage = msg && (msg.type === 'bn-product-remove' || msg.type === 'bn-product-zorder');
       if(!noShadowFrame || (!productAssetMessage && !orderedMessage)){
@@ -309,7 +324,7 @@
       }
       return enqueueNoShadowFrameMessage(frame, function(){
         var product = findProductForAsset(msg);
-        return buildNoShadowVariant(product, msg).then(function(asset){
+        return buildFixedAngleVariant(product, msg, keepShadow).then(function(asset){
           if(!asset){ postFrameMessage(frame, msg); return false; }
           var outgoing = Object.assign({}, msg, {
             src:asset.src, ratio:asset.ratio, productRect:asset.productRect,
@@ -325,7 +340,7 @@
           }
           return true;
         }).catch(function(error){
-          console.warn('[bn-editor] 無影子商品圖產生失敗，暫時保留原圖', error);
+          console.warn('[bn-editor] 固定角度商品圖產生失敗，暫時保留原圖', error);
           postFrameMessage(frame, msg);
           return false;
         });

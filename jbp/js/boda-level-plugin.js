@@ -176,6 +176,15 @@
   var WORKORDER_PLACEMENT_KEY = 'bn-workorder-placement-v1';
   var workorderPlacement = readWorkorderPlacement();
   var workorderAppliedIds = {}; /* { 版位 id: 工單勾的值 }：這次開頁後由工單勾選過的版位，晚到的暫存還原不可蓋回舊勾選 */
+  /* 最近一次「上傳暫存檔」的時間：比它舊的工單（主頁重送的同一份）只當重播，不再覆蓋暫存的勾選。 */
+  var RESTORE_AUTHORITY_KEY = 'bn-restore-authority-at-v1';
+  var restoreAuthorityAt = 0;
+  try { restoreAuthorityAt = Number(window.BnStore.local.get(RESTORE_AUTHORITY_KEY)) || 0; } catch (e) {}
+  /* 工單 importId 是「匯入時間（36 進位）-流水號」，取出匯入時間。 */
+  function workorderImportTime(importId) {
+    var t = parseInt(String(importId || '').split('-')[0], 36);
+    return isFinite(t) && t > 0 ? t : 0;
+  }
   function readWorkorderPlacement() {
     try {
       var saved = JSON.parse(window.BnStore.local.get(WORKORDER_PLACEMENT_KEY) || 'null');
@@ -470,7 +479,7 @@
     }
     if (window.BODA_EXPOSURE_PLACEMENT_RULES) { applyRules(); return; }
     var s = document.createElement('script');
-    s.src = _scriptDir + '../../data/exposure-placement-rules.js?v=20261119-sheet-rules';
+    s.src = _scriptDir + '../../data/exposure-placement-rules.js?v=20261201-abod-scbn';
     s.onload = applyRules;
     s.onerror = applyRules;
     document.head.appendChild(s);
@@ -564,12 +573,20 @@
   var restoredChecked = {};
   /* bn-state-plugin 還原暫存時呼叫：還原的勾選要贏過等級預設，重新整理後手動調整才不會被改回去。
      這次開頁後工單已經勾過的版位不讓晚到的暫存蓋回去（暫存是匯入前的舊勾選）。 */
-  window._bnSetRestoredChecked = function (map, levelId) {
+  window._bnSetRestoredChecked = function (map, levelId, opts) {
     /* 暫存的勾選是在別的等級做的（例如這次匯入了別的等級的工單）：不還原，用目前等級的預設。 */
     if (levelId && normalizeLevelId(levelId) !== currentLevelId) return;
+    /* 使用者主動「上傳暫存檔」：暫存檔就是最後的意圖，勾選要完整照暫存，
+       不讓這次開頁前已經套過的工單勾選蓋回去；之後晚到、但比這次上傳還舊的工單也只當重播。 */
+    var authoritative = !!(opts && opts.explicit);
+    if (authoritative) {
+      workorderAppliedIds = {};
+      restoreAuthorityAt = Date.now();
+      try { window.BnStore.local.set(RESTORE_AUTHORITY_KEY, String(restoreAuthorityAt)); } catch (e) {}
+    }
     restoredChecked = {};
     Object.keys(map || {}).forEach(function (id) {
-      if (Object.prototype.hasOwnProperty.call(workorderAppliedIds, String(id))) {
+      if (!authoritative && Object.prototype.hasOwnProperty.call(workorderAppliedIds, String(id))) {
         /* saveChecked 已經先把舊值寫進 checked，這裡改回工單勾的值 */
         if (window.checked) window.checked[String(id)] = workorderAppliedIds[String(id)];
         return;
@@ -578,7 +595,31 @@
       userTouched[String(id)] = true;
       if (window.checked) window.checked[String(id)] = !!map[id];
     });
+    restoreAdditionalFamiliesFromChecked(restoredChecked);
   };
+
+  /* 「＋追加版位」選過的版位家族不在等級預設清單裡；暫存只記得各版位的勾選，
+     所以還原時依「有勾、但不在目前清單」的版位，把它所屬的追加家族補回來，
+     否則 syncChecked 會把這些版位當成清單外而取消勾選（看起來就是消失了）。 */
+  function restoreAdditionalFamiliesFromChecked(map) {
+    var on = Object.keys(map || {}).filter(function (id) { return !!map[id]; });
+    if (!on.length) return;
+    var inPlan = {};
+    (planForLevel().rows || []).forEach(function (r) { if (r.layout) inPlan[String(r.layout.id)] = true; });
+    var missing = {};
+    on.forEach(function (id) { if (!inPlan[id]) missing[id] = true; });
+    if (!Object.keys(missing).length) return;
+    var selected = additionalSlotsSelected[currentLevelId] || {};
+    var addedIds = additionalSlotLayoutIds[currentLevelId] || {};
+    getAdditionalSlotFamilies().forEach(function (group) {
+      var hit = group.members.some(function (layout) { return missing[String(layout.id)]; });
+      if (!hit) return;
+      selected[group.key] = true;
+      group.members.forEach(function (layout) { addedIds[String(layout.id)] = group.key; });
+    });
+    additionalSlotsSelected[currentLevelId] = selected;
+    additionalSlotLayoutIds[currentLevelId] = addedIds;
+  }
 
   function syncChecked(plan) {
     var checked = window.checked || (window.checked = {});
@@ -1002,7 +1043,9 @@
         if (slots[slot].indexOf(name) === -1) slots[slot].push(name);
       });
     });
-    var replay = !!(importId && workorderPlacement && workorderPlacement.importId === importId);
+    var importTime = workorderImportTime(importId);
+    var replay = !!(importId && workorderPlacement && workorderPlacement.importId === importId) ||
+      !!(restoreAuthorityAt && importTime && importTime <= restoreAuthorityAt);
     writeWorkorderPlacement({ importId: importId, slots: slots, order: slotOrder });
     var checked = window.checked || (window.checked = {});
     var present = {};

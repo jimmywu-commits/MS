@@ -1402,6 +1402,13 @@
         /^#[0-9a-f]{6}$/i.test(_capsuleFirstLogo.plateColor || '') ? _capsuleFirstLogo.plateColor : '';
       var _capsuleFillColor = (_bnCampaignCardTemplate && _capsuleLogoBg)
         ? _capsuleLogoBg : (_capsulePlateColor || '#fff');
+      /* SearchICON_LOGO：圓底自動填入 LOGO 本身的底色（有色底／白底）；透明底的 LOGO 維持白色圓底。 */
+      var _searchIconLogoBg = '';
+      if (_bnSearchIconLogoTemplate && _capsuleFirstLogo) {
+        var _sbg = String(_capsuleFirstLogo.bgColor || '');
+        if ((_capsuleFirstLogo.bgType === 'solid' || _capsuleFirstLogo.bgType === 'white') && /^#[0-9a-f]{6}$/i.test(_sbg)) _searchIconLogoBg = _sbg;
+        else if (_capsuleLogoBg) _searchIconLogoBg = _capsuleLogoBg;
+      }
 
       if (!logos.length) {
         zone.style.opacity='';
@@ -1417,7 +1424,8 @@
       /* ddcard橫：isMultiCenter → 多張，不限制；ddcard方（isIGSquare）→ 單張 */
 
       /* 首頁 LOGO 牆與 Campaign Card 保留圓角膠囊；Campaign Card 依 LOGO 底色填滿，透明或白底仍為白色。 */
-      var _capsuleColor = (_bnSingleProductForLogoWallTemplate || _bnCampaignCardTemplate) ? _capsuleFillColor : '#fff';
+      var _capsuleColor = (_bnSingleProductForLogoWallTemplate || _bnCampaignCardTemplate) ? _capsuleFillColor :
+        (_bnSearchIconLogoTemplate && _searchIconLogoBg ? _searchIconLogoBg : '#fff');
       zone.style.background = (_bnSingleProductForLogoWallTemplate || _bnSearchIconLogoTemplate || _bnCampaignCardTemplate) ? _capsuleColor : 'transparent';
       if(_bnSearchIconLogoTemplate || _bnCampaignCardTemplate) zone.style.setProperty('background',_capsuleColor,'important');
       /* 下載截圖時要沿用同一個膠囊底色（見 bn-capture 的膠囊截圖補償） */
@@ -1763,9 +1771,14 @@
       /* 旋轉把手：框正上方一條短桿接一顆圓鈕，拖曳繞框中心旋轉（Canva／Figma 慣例）。
          角度不在這裡烘進圖片，只做即時 CSS 預覽；放開後把增量送回父頁，由父頁
          走 baseSrc → 旋轉 → 影子 的管線重算，再用 bn-product-update-image 換圖。 */
+      /* 首頁LOGO牆、Campaign Card、SearchICON_PRODUCT 的一般商品維持原始角度、不跟其他 BN 旋轉連動，
+         所以不提供旋轉把手（在這裡轉會連動到其他版位）。Campaign Card 專屬商品仍可在本版位單獨旋轉。 */
+      var noRotateHandle = _bnHomepageLogoWallTemplate || /^searchicon_product$/i.test(fname || '') ||
+        (_bnCampaignCardTemplate && box.dataset.campaignCardProduct !== '1');
       var rh = document.createElement('div'); rh.dataset.rotateHandle = '1';
+      if (noRotateHandle) rh.style.display = 'none';
       rh.title = '拖曳旋轉（Shift：每 15°；雙擊：回到 0°）';
-      rh.style.cssText = 'position:absolute;left:50%;top:-34px;width:20px;height:34px;margin-left:-10px;z-index:6;cursor:grab;touch-action:none;';
+      rh.style.cssText = 'position:absolute;left:50%;top:-34px;width:20px;height:34px;margin-left:-10px;z-index:6;cursor:grab;touch-action:none;' + (noRotateHandle ? 'display:none;' : '');
       rh.innerHTML = '<div style="position:absolute;left:50%;top:18px;width:2px;height:16px;margin-left:-1px;background:#4a90e2;"></div>'
         + '<div style="position:absolute;left:50%;top:0;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:#fff;border:2px solid #4a90e2;box-sizing:border-box;color:#4a90e2;font:bold 11px/14px sans-serif;text-align:center;">&#8635;</div>';
       box.appendChild(rh);
@@ -3356,14 +3369,14 @@
       });
       function rotEnd(){
         if(!rot) return;
-        var delta = rot.delta; rot = null;
+        var delta = rot.delta, rotBase = rot.base; rot = null;
         var anchorMode = productRotationAnchorMode(box, zone);
         rotHandle.style.cursor = 'grab';
         box.style.outline = '2px solid transparent';
         if(rotBadge) rotBadge.style.display = 'none';
         var img = box.querySelector('img');
         if(box.dataset.campaignCardProduct === '1'){
-          var finalRotate = normDeg(rot.base + delta);
+          var finalRotate = normDeg(rotBase + delta);
           box.dataset.rotate = String(finalRotate);
           if(img){
             img.style.transformOrigin = '50% 50%';

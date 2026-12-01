@@ -1084,7 +1084,19 @@ html,body{height:100%;background:var(--bg);color:var(--ink);
 .bn-empty-text-placeholder{border-bottom:1px dashed rgba(90,110,106,.42);box-sizing:border-box;}
 .bn-empty-text-placeholder:hover{border-bottom-color:rgba(34,145,136,.72);}
 .bn-export-capture .bn-empty-text-placeholder{border-bottom-color:transparent !important;border-bottom-style:none !important;}
-/* MSBN 圓標文字刪光：底色隱藏，原位置顯示「＋」，點了就能重新輸入（schema-renderer 加 data-bn-badge-plus） */
+/* 副區／MSBN 的空欄位用同一顆編輯加號；按鈕與透明操作層都由匯出樣式隱藏。 */
+.bn-empty-field-plus{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:20;
+  display:flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:0;
+  border-radius:3px;background:rgba(0,0,0,.58);cursor:pointer;pointer-events:auto;}
+.bn-empty-field-plus:hover,.bn-empty-field-plus:focus-visible{background:var(--teal-dark,#26645f);}
+.bn-empty-field-plus svg{display:block;pointer-events:none;}
+[data-bn-empty-field-text][data-bn-empty-text]{min-height:18px;overflow:visible!important;z-index:120000!important;pointer-events:none!important;}
+[data-bn-empty-field-text][data-bn-empty-text] > [contenteditable]{min-width:1ch;min-height:1em;}
+[data-bn-empty-field-text][data-bn-empty-text] > [contenteditable]:not(:focus){pointer-events:none!important;}
+[data-bn-empty-field-text]:has(> [contenteditable]:focus) > .bn-empty-field-plus,
+[data-bn-empty-field-text][data-bn-empty-text] > [data-add-line-field]{display:none!important;}
+.bn-empty-field-overlay{z-index:120000!important;pointer-events:none!important;overflow:visible!important;}
+/* 圓標的舊式提示仍供維修頁使用。 */
 .bn-empty-text-placeholder:has([data-bn-badge-plus]){border-bottom:none !important;}
 [data-bn-badge-plus]{min-width:40px !important;min-height:40px;}
 [data-bn-badge-plus]:empty::before{content:'+';display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border:2px dashed rgba(90,110,106,.55);border-radius:50%;background:rgba(255,255,255,.75);color:#5a6e6a;font:400 30px/1 system-ui,sans-serif;text-shadow:none;-webkit-text-stroke:0;cursor:pointer;}
@@ -1101,7 +1113,7 @@ html,body{height:100%;background:var(--bg);color:var(--ink);
 .bn-cta-inline-group::after{content:"";display:block;flex:0 0 var(--bn-cta-triangle-width,0px);
   width:var(--bn-cta-triangle-width,0px);height:var(--bn-cta-triangle-height,0px);
   background:var(--bn-cta-triangle-color,#fff);clip-path:polygon(0 0,100% 50%,0 100%);
-  pointer-events:none;}
+  transform:translateY(var(--bn-cta-triangle-shift,0px));pointer-events:none;}
 /* 曝品範圍的淡色操作底框只供編輯定位，輸出成品時不納入圖片。 */
 .bn-export-capture [data-bn-range-placeholder]{opacity:0 !important;background:transparent !important;}
 
@@ -1795,7 +1807,7 @@ body.tutorial-msbn #canvas-area{min-height:100vh;overflow:visible;}
 #import-preview-list .preview-all-item.is-active.is-locked .preview-all-stage-wrap{
   box-shadow:0 0 0 3px var(--teal-dark),0 0 0 6px var(--teal-tint);}
 </style>
-<script src="data/exposure-placement-rules.js?v=20261120-campaign-card"></script>
+<script src="data/exposure-placement-rules.js?v=20261201-abod-scbn"></script>
 </head>
 <body>
 <div id="shell">
@@ -8012,7 +8024,7 @@ body.tutorial-msbn #canvas-area{min-height:100vh;overflow:visible;}
 <script src="JS/dependency-loader.js?v=20261113-newboda1"></script>
 <script src="JS/render-config.js"></script>
 <script src="core/core-engine.js?v=20261130-v5"></script>
-<script src="core/schema-renderer.js?v=20261130-v5"></script>
+<script src="core/schema-renderer.js?v=20261201-empty-text"></script>
 <script src="shadow-module/shadow-plugin.js?v=20261019-shadow3"></script>
 <script src="JS/image-layout.js?v=20261118-fill7"></script>
 <script src="JS/editor-plugin.js?v=20261118-cutout2"></script>
@@ -14892,9 +14904,36 @@ function importShadowRelease(prep) {
    現在反過來：商品維持原始像素大小不縮不移，畫布依「影子實際畫出來的範圍」決定，
    影子一定完整；商品本體在輸出圖裡的位置記在 importShadowGeometry，
    版位上由 image-layout 把本體擺回原本的錨點，影子自然延伸到框外。 */
+/* 關掉影子＝去背後、沒有影子的商品圖（透明邊裁掉）。以前直接回傳 prep.trimmed（只裁白邊的原圖），
+   關掉影子後已去背的商品又會變回白底原圖。去背失敗或原本就沒有商品圖層時才退回裁白邊原圖。 */
+function importShadowCutoutUrl(prep) {
+  if (!prep || !prep.product) return prep ? prep.trimmed : '';
+  if (prep.cutoutUrl) return prep.cutoutUrl;
+  try {
+    var src = prep.product;
+    var W = prep.pw || src.naturalWidth || src.width, H = prep.ph || src.naturalHeight || src.height;
+    if (!W || !H) return prep.trimmed;
+    var c = document.createElement('canvas'); c.width = W; c.height = H;
+    var ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(src, 0, 0, W, H);
+    var box = importShadowAlphaBox(ctx, W, H);
+    if (!box) return prep.trimmed;
+    var bw = box.x1 - box.x0 + 1, bh = box.y1 - box.y0 + 1;
+    if (bw !== W || bh !== H) {
+      var out = document.createElement('canvas'); out.width = bw; out.height = bh;
+      out.getContext('2d').drawImage(c, box.x0, box.y0, bw, bh, 0, 0, bw, bh);
+      c = out;
+    }
+    prep.cutoutUrl = c.toDataURL('image/png');
+    return prep.cutoutUrl;
+  } catch (e) {
+    return prep.trimmed;
+  }
+}
+
 function importShadowRender(prep, st) {
   var SP = window.ShadowPlugin;
-  if (st.angle === 'off') return prep.trimmed;
+  if (st.angle === 'off') return importShadowCutoutUrl(prep);
   if (!isImportShadowEngineReady()) { noteImportShadowEngineMissing(); return prep.trimmed; }
   if (!prep.product) { noteImportShadowSkipped(); return prep.trimmed; }
   var pw = prep.pw, ph = prep.ph, id = prep.id, productImg = prep.product;
@@ -14989,7 +15028,8 @@ function importShadowFingerprint(value) {
 }
 function importShadowBakeKey(img) {
   if (!img || !img.baseUrl) return '';
-  var engine = importShadowSettings.angle === 'off' ? 'off' : (isImportShadowEngineReady() ? 'on' : '');
+  /* 'off-cutout'：關掉影子改成輸出去背圖；舊的 'off' 成品（白底原圖）因此會重製一次。 */
+  var engine = importShadowSettings.angle === 'off' ? 'off-cutout' : (isImportShadowEngineReady() ? 'on' : '');
   if (!engine) return '';
   return ['v1', engine, importShadowSettings.angle, importShadowSettings.offsetX, importShadowSettings.offsetY,
     importShadowColorForBackground(importShadowActualBackground()), importShadowFingerprint(img.baseUrl)].join('|');
@@ -15037,8 +15077,12 @@ window.BODAImportShadow.isNoCutout = function (imgEl) {
   return !!(asset && asset.noCutout);
 };
 window.BODAImportShadow.composeProduct = function (baseUrl) {
-  if (!baseUrl || importShadowSettings.angle === 'off') {
-    return Promise.resolve({ url: baseUrl, geometry: null });
+  if (!baseUrl) return Promise.resolve({ url: baseUrl, geometry: null });
+  if (importShadowSettings.angle === 'off') {
+    /* 關掉影子也要維持去背：從同一份前處理取去背圖，取不到時才用原圖。 */
+    return importShadowPrepared(baseUrl).then(function (prep) {
+      return { url: importShadowCutoutUrl(prep) || baseUrl, geometry: null };
+    }, function () { return { url: baseUrl, geometry: null }; });
   }
   if (!isImportShadowEngineReady()) {
     noteImportShadowEngineMissing();
@@ -17971,10 +18015,17 @@ function ensureImportIconPicker() {
   picker.innerHTML =
     '<div class="import-icon-picker-head"><span>選擇 ICON</span><button type="button" class="import-icon-picker-close" aria-label="關閉">×</button></div>' +
     '<input class="import-icon-picker-search" type="search" placeholder="搜尋 icon">' +
+    '<button type="button" class="btn import-icon-picker-upload" hidden>選擇本機圖片</button>' +
     '<div class="import-icon-picker-grid"></div>' +
     '<div class="import-icon-picker-note">來源：主程式 icon 資料夾。選好後會比照一般商品圖，可移動、縮放、更換與刪除。</div>';
   document.body.appendChild(picker);
   picker.querySelector('.import-icon-picker-close').addEventListener('click', closeImportIconPicker);
+  picker.querySelector('.import-icon-picker-upload').addEventListener('click', function () {
+    var target = importIconPickerTarget;
+    if (!target) return;
+    closeImportIconPicker();
+    pickImportFieldImage(target.idx, target.key, target.imageIndex, target.ctxName, false);
+  });
   picker.querySelector('.import-icon-picker-search').addEventListener('input', function (e) {
     renderImportIconPickerGrid(e.target.value);
   });
@@ -17989,6 +18040,7 @@ function openImportIconPicker(target, anchor) {
   importIconPickerTarget = target;
   var picker = ensureImportIconPicker();
   var search = picker.querySelector('.import-icon-picker-search');
+  picker.querySelector('.import-icon-picker-upload').hidden = !target.allowUpload;
   if (search) search.value = '';
   renderImportIconPickerGrid('');
   picker.hidden = false;
@@ -18129,7 +18181,7 @@ function importRectIntersects(a, b, gap) {
   return !!(a && b && a.right + gap > b.left && a.left - gap < b.right && a.bottom + gap > b.top && a.top - gap < b.bottom);
 }
 function fitSubareaIconAwayFromCta(box) {
-  if (!box) return;
+  if (!box || box.getAttribute('data-import-icon-zone') === 'subarea-split') return;
   var root = box.closest && box.closest('[data-bn-schema-id]');
   if (!root) return;
   var obstacles = importSubareaIconCtaObstacles(root, box);
@@ -18191,6 +18243,18 @@ function refreshSubareaIconLayout(box) {
     else img.addEventListener('load', refresh, { once: true });
   });
 }
+function importIsSplitProductIconSlot(root, box) {
+  var key = box.getAttribute('data-img-field') || '';
+  if (!/^productImg\d+$/i.test(key)) return false;
+  var own = importRootLocalRect(root, box);
+  if (!own) return false;
+  return Array.prototype.some.call(root.querySelectorAll('[data-img-field]'), function (other) {
+    var otherKey = other.getAttribute('data-img-field') || '';
+    if (otherKey === key || !/^productImg\d+$/i.test(otherKey) || other.hasAttribute('data-bn-boundary-only')) return false;
+    var peer = importRootLocalRect(root, other);
+    return importRectsOverlapY(own, peer) && (own.right <= peer.left || peer.right <= own.left);
+  });
+}
 function applySubareaIconPlacementZone(box) {
   if (!box) return;
   var root = box.closest && box.closest('[data-bn-schema-id]');
@@ -18198,6 +18262,15 @@ function applySubareaIconPlacementZone(box) {
   var rootW = root.offsetWidth || parseFloat(root.style && root.style.width) || 0;
   var rootH = root.offsetHeight || parseFloat(root.style && root.style.height) || 0;
   if (!(rootW > 0) || !(rootH > 0)) return;
+  /* 左右各有商品框時，以原欄位位置限制 ICON，避免跨到另一格或蓋掉它的加號。 */
+  if (importIsSplitProductIconSlot(root, box)) {
+    box.setAttribute('data-image-boundary', 'own');
+    box.setAttribute('data-import-icon-zone', 'subarea-split');
+    box.style.background = 'transparent';
+    importSetSubareaIconImageFit(box);
+    refreshSubareaIconLayout(box);
+    return;
+  }
   var margin = Math.max(6, Math.min(12, Math.round(Math.min(rootW, rootH) * 0.025)));
   var card = root.querySelector('[data-color-field="bgColor"]') || root.querySelector('[data-color-field*="card"]');
   var baseRect = importVisibleLocalRect(root, card) || { left: 0, top: 0, right: rootW, bottom: rootH, width: rootW, height: rootH };
@@ -18266,7 +18339,7 @@ function decorateImportMissingIconPickers(mountEl, col, idx, ctxName) {
   mountEl.querySelectorAll('.import-missing-icon-pick').forEach(function (btn) { btn.remove(); });
   mountEl.querySelectorAll('.import-icon-empty-slot').forEach(function (box) { box.classList.remove('import-icon-empty-slot'); });
   Array.prototype.forEach.call(mountEl.querySelectorAll('[data-img-field]'), function (box) {
-    if (box.hasAttribute('data-bn-boundary-only')) return;
+    if (box.hasAttribute('data-bn-boundary-only') || box.querySelector('[data-bn-empty-field-add]')) return;
     var key = box.getAttribute('data-img-field') || '';
     if (!key || !(key in fieldLabels)) return;
     if (!importIconFieldCanUsePicker(key, fieldLabels[key])) return;
@@ -18276,6 +18349,7 @@ function decorateImportMissingIconPickers(mountEl, col, idx, ctxName) {
     var btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'import-missing-icon-pick';
+    btn.setAttribute('data-bn-edit-only', '1');
     btn.innerHTML = lineIcon('image') + '<span>選擇 ICON</span>';
     btn.title = '從 icon 資料夾選一張圖放進這個欄位';
     btn.addEventListener('click', function (e) {
@@ -21102,6 +21176,7 @@ function importRenderOpts(editable, mode, col) {
     theme: theme,
     /* 匯入工單與維修編輯都依實際圖片內容套用空間吸附；
        非編輯的全部版位預覽仍顯示設計稿的每一個原始範圍，方便檢查。 */
+    emptyFieldButtons: isEditableCanvas && !isMaint,
     imageAbsorb: isEditableCanvas,
     forceImageAbsorb: isEditableCanvas,
     /* 圖片可超出原框放大，超出部分固定裁切在圖片可用區，避免壓到文案。 */
@@ -23463,6 +23538,30 @@ function alignMsbnA21Text(mountEl, col) {
   setTimeout(apply, 80);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(apply);
 }
+function bindCanvasEmptyFieldButtons(mountEl, col, idx, ctxName) {
+  mountEl.querySelectorAll('[data-bn-empty-field-add]').forEach(function (button) {
+    button.addEventListener('click', function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      var key = button.getAttribute('data-bn-empty-field-key');
+      var kind = button.getAttribute('data-bn-empty-field-add');
+      var label = button.getAttribute('data-bn-empty-field-label');
+      if (kind === 'text') {
+        var editor = button.parentElement.querySelector('[contenteditable]');
+        if (editor) { editor.focus(); placeEditableCaretAtRawOffset(editor, 0); }
+      } else if (kind === 'color') {
+        openCanvasColorPicker(col, idx, ctxName, key, { x: event.clientX, y: event.clientY });
+      } else {
+        var imageIndex = firstImportIconReplaceIndex(col.data[key]);
+        if (ctxName === 'import' && importIconFieldCanUsePicker(key, label)) {
+          openImportIconPicker({ idx: idx, key: key, imageIndex: imageIndex, ctxName: ctxName, allowUpload: true }, button);
+        } else {
+          pickImportFieldImage(idx, key, imageIndex, ctxName, false);
+        }
+      }
+    });
+  });
+}
 function bindCanvasInteractions(mountEl, col, idx, ctxName) {
   restoreCanvasImageEditorState(mountEl, col);
   applyImportShadowGeometry(mountEl);
@@ -23472,6 +23571,7 @@ function bindCanvasInteractions(mountEl, col, idx, ctxName) {
   /* 匯入工單畫布畫好後檢查字數：超過的框紅提示（不刪字），修正前擋下載。 */
   if (ctxName === 'import' && typeof scheduleImportTextLimitMarks === 'function') scheduleImportTextLimitMarks();
   bindCanvasAddLineButtons(mountEl, col, idx, ctxName);
+  bindCanvasEmptyFieldButtons(mountEl, col, idx, ctxName);
   bindEndorserTextDrag(mountEl, col, idx, ctxName);
   bindDynamicRowControls(mountEl, col, idx, ctxName);
   bindCanvasColorPick(mountEl, col, idx, ctxName);
@@ -24421,10 +24521,19 @@ function bindCanvasEditable(mountEl, col, idx, ctxName) {
       var twolineContainer = el.closest('[data-twoline-text="' + key + '"]');
       var hadBtn = twolineContainer && !!twolineContainer.querySelector('[data-add-line-field="' + key + '"]');
       setTimeout(function () {
-        /* MSBN 圓標：文字刪光／重新打字後重畫這一格，讓圓標底色隱藏或出現、「＋」跟著切換 */
+        if (!el.isConnected || document.activeElement === el) return;
+        var emptyFieldLayer = el.closest('[data-bn-empty-field-text]');
+        if (emptyFieldLayer) {
+          var blank = String(col.data[key] == null ? '' : col.data[key]).trim() === '';
+          if (blank !== emptyFieldLayer.hasAttribute('data-bn-empty-text')) {
+            rerenderCanvasMount(ctxName, idx);
+            return;
+          }
+        }
+        /* 維修頁的 MSBN 圓標仍使用原本的空白提示。 */
         if (/^msbn/i.test(String(col.blockId || '')) && el.closest('[data-theme-color-role="badgeText"]')) {
           var badgeEmpty = String(col.data[key] == null ? '' : col.data[key]).trim() === '';
-          if (badgeEmpty !== el.hasAttribute('data-bn-badge-plus')) { rerenderCanvasMount(ctxName, idx); return; }
+          if (!emptyFieldLayer && badgeEmpty !== el.hasAttribute('data-bn-badge-plus')) { rerenderCanvasMount(ctxName, idx); return; }
         }
         applyImportCanvasTextRules(el, col, idx, ctxName, key);
         if (window.BNSchemaRenderer && BNSchemaRenderer.syncSubareaWarnLift) BNSchemaRenderer.syncSubareaWarnLift(mountEl);
@@ -25620,7 +25729,14 @@ function buildImportSnapshot() {
       /* 吸底編輯現況（含自訂 LOGO）也一起存，上傳暫存檔時吸底一起還原 */
       bottomState: importHasBottomSource() ? (getBottomStateForSync() || '') : '',
       /* 左側製作流程各步驟的完成／略過狀態 */
-      workflowStatus: readWorkflowStatus()
+      workflowStatus: readWorkflowStatus(),
+      /* 活動頁商品影子設定（關／左／中／右與位移）：只存在這台電腦的話，換電腦或改過設定後
+         上傳暫存檔，影子方向會跟存檔時不同，重烘時也會套錯方向。 */
+      importShadow: {
+        angle: importShadowSettings.angle,
+        offsetX: importShadowSettings.offsetX,
+        offsetY: importShadowSettings.offsetY
+      }
     };
   });
 }
@@ -25959,6 +26075,31 @@ function downloadImportImage(options) {
   var ready = options.includeBottom === false ? Promise.resolve() : ensureImportBottomReadyForExport();
   return ready.then(function () { return downloadImportImageNow(options); });
 }
+/* 三大保證圖：每次下載活動頁圖片都附上 img/three.jpg（檔名「三大保證.jpg」）。
+   讀不到時不擋其他圖片輸出。 */
+var importThreeGuaranteePromise = null;
+function importThreeGuaranteeFile() {
+  if (!importThreeGuaranteePromise) {
+    importThreeGuaranteePromise = fetch('img/three.jpg', { cache: 'no-cache' }).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.blob();
+    }).then(function (blob) {
+      return new Promise(function (resolve, reject) {
+        var reader = new FileReader();
+        reader.onload = function () { resolve(reader.result); };
+        reader.onerror = function () { reject(reader.error || new Error('讀取失敗')); };
+        reader.readAsDataURL(blob);
+      });
+    }).catch(function (err) {
+      importThreeGuaranteePromise = null;
+      console.warn('[BODA] 三大保證圖讀取失敗，這次下載不附上：', err);
+      return '';
+    });
+  }
+  return importThreeGuaranteePromise.then(function (dataUrl) {
+    return dataUrl ? { filename: '三大保證.jpg', dataUrl: dataUrl, kind: 'static' } : null;
+  });
+}
 function downloadImportImageNow(options) {
   options = options || {};
   var includeBottom = options.includeBottom !== false;
@@ -26033,8 +26174,11 @@ function downloadImportImageNow(options) {
             notes: bottom && bottom.note ? [bottom.note] : [] };
         });
       }).then(function (result) {
+        return importThreeGuaranteeFile().then(function (threeGuarantee) {
         var files = [{ filename: '版位成品.png', dataUrl: dataUrl, kind: 'canvas' }]
           .concat(result.files || []);
+        /* 三大保證圖（img/three.jpg）固定一起放進活動頁資料夾。 */
+        if (threeGuarantee) files.push(threeGuarantee);
         appLoadingUpdate(86, 'LOADING · 輸出圖片', '合成圖與獨立版位圖片已產生…');
         if (!options.collectOnly) {
           files.forEach(function (file, index) {
@@ -26046,6 +26190,7 @@ function downloadImportImageNow(options) {
           console.warn('BODA 獨立版位圖片輸出失敗：', failedNames, result.failures);
         }
         return { files: files, failures: result.failures || [], notes: result.notes || [] };
+        });
       });
     })
     .catch(function (err) {
@@ -26117,6 +26262,17 @@ function restoreImportSnapshot(snap) {
     queueExposureSnapshotStateApply(snap.exposureState, 'snapshot-restore');
   }
   var importLog = document.getElementById('import-log');
+  /* 活動頁商品影子設定（關／左／中／右與位移）照暫存檔還原；要在下方重烘影子之前，
+     否則會用這台電腦目前的設定把暫存檔裡的商品全部重烘成別的方向。舊暫存檔沒有這段就維持目前設定。 */
+  if (snap.importShadow && typeof snap.importShadow === 'object') {
+    importShadowSettings = {
+      angle: IMPORT_SHADOW_ANGLES.indexOf(snap.importShadow.angle) >= 0 ? snap.importShadow.angle : 'left',
+      offsetX: clampImportShadowOffset(snap.importShadow.offsetX),
+      offsetY: clampImportShadowOffset(snap.importShadow.offsetY)
+    };
+    saveImportShadowSettings(importShadowSettings);
+    if (typeof syncImportShadowPanel === 'function') syncImportShadowPanel();
+  }
   uploadedImages = (snap.uploadedImages || []).map(importUploadFromState)
     .filter(function (img) { return img.url && img.url.indexOf('blob:') !== 0; }); /* blob: 是上個工作階段的死連結，直接剔除 */
   renderImageGallery();

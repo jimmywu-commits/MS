@@ -1050,7 +1050,8 @@
       /* BODA 的等級外掛（boda-level-plugin.js）接管勾選清單：要明確告訴它這是還原的勾選，
          否則 renderChecks 會改回等級預設，重新整理後手動（或依工單）取消的版位又被勾回來。 */
       if(typeof global._bnSetRestoredChecked==='function'){
-        global._bnSetRestoredChecked(restoredChecked, explicitUpload ? '' : String(state.checkedLevelId || ''));
+        global._bnSetRestoredChecked(restoredChecked, explicitUpload ? '' : String(state.checkedLevelId || ''),
+          { explicit: !!explicitUpload });
       }
       if(typeof global.renderChecks==='function') global.renderChecks();
       /* _bnExporting 期間不重建 iframe，避免下載時畫布被清空並閃回預設顏色 */
