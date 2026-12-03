@@ -1348,6 +1348,48 @@ function parseHashKeywords(raw){
   if(s) found.push(s);
   return found;
 }
+/* 2026-12-03：網址指定版位（#ddcard、#hbn…）時，同一版位的方／橫／無 LOGO 三版
+   也要跟著目前的 LOGO 收斂：還沒上傳 LOGO 只顯示無 LOGO 版（沒有無 LOGO 版的維持方＋橫），
+   方 LOGO 只顯示方版、橫 LOGO（或 2 張以上）只顯示橫版。LOGO 尺寸量測中先全部顯示。 */
+function bnLogoVariantOfLayout(layout){
+  var s = String((layout && (layout.file || layout.name)) || '');
+  if (/無\s*logo|no[-_ ]?logo/i.test(s)) return 'none';
+  if (/橫|横|horizontal|landscape/i.test(s)) return 'horizontal';
+  if (/方|square|vertical|portrait/i.test(s)) return 'square';
+  return '';
+}
+function bnLogoFamilyKeyOfLayout(layout){
+  return String((layout && (layout.file || layout.name)) || '')
+    .replace(/\.html$/i, '')
+    .replace(/#U65b9|#U6a6b/gi, '')
+    .replace(/無\s*/g, '').replace(/[方橫横]式?/g, '')
+    .replace(/(square|vertical|portrait|horizontal|landscape|no[-_ ]?logo)/gi, '')
+    .replace(/[\s_\-()（）]+/g, '')
+    .toLowerCase();
+}
+function bnFilterLayoutsByLogoVariant(layouts){
+  var mode = typeof window._bnGetLogoLayoutVariant === 'function'
+    ? window._bnGetLogoLayoutVariant()
+    : ((window._bnLogos || []).length ? '' : 'none');
+  if (!mode) return layouts;
+  var groups = {};
+  layouts.forEach(function(l){
+    var v = bnLogoVariantOfLayout(l);
+    if (!v) return;
+    var key = bnLogoFamilyKeyOfLayout(l);
+    (groups[key] = groups[key] || { none: [], square: [], horizontal: [] })[v].push(l);
+  });
+  var drop = {};
+  Object.keys(groups).forEach(function(key){
+    var g = groups[key];
+    var keep;
+    if (mode === 'none') keep = g.none.length ? g.none : g.square.concat(g.horizontal);
+    else keep = g[mode].length ? g[mode] : g.square.concat(g.horizontal);
+    if (!keep.length) keep = g.none.concat(g.square, g.horizontal);
+    g.none.concat(g.square, g.horizontal).forEach(function(l){ if (keep.indexOf(l) === -1) drop[l.id] = true; });
+  });
+  return layouts.filter(function(l){ return !drop[l.id]; });
+}
 function matchHashKeywords(name, keywords){
   var n = (name || '').toLowerCase();
   return keywords.some(function(k){
@@ -1374,8 +1416,16 @@ function renderChecks() {
   /* 正式前台不再使用後台的 enabled 狀態，所有掃描到的版位都可用。 */
   var layouts = allLayouts;
   if (hashKeywords.length) {
-    layouts = allLayouts.filter(function(l) {
+    var hashMatched = allLayouts.filter(function(l) {
       return matchHashKeywords(l.file || l.name || '', hashKeywords);
+    });
+    layouts = bnFilterLayoutsByLogoVariant(hashMatched);
+    /* LOGO 不符而藏起來的版位也要取消勾選，下載才不會帶到 */
+    hashMatched.forEach(function(l) {
+      if (layouts.indexOf(l) !== -1) return;
+      checked[l.id] = false;
+      var hiddenKey = layoutFileKey(l.file || l.name);
+      if (hiddenKey) checkedByFile[hiddenKey] = false;
     });
   }
 
@@ -1864,6 +1914,7 @@ function renderPreviews() {
     if (_hashKw.length) return matchHashKeywords(l.file || l.name || '', _hashKw);
     return getLayoutCheckedValue(l);
   });
+  if (_hashKw.length) layouts = bnFilterLayoutsByLogoVariant(layouts);
   /* BODA 匯入工單後，依「工單總覽」版位欄的由上到下順序排列。
      獨立開啟 Shopee 編輯器時沒有這個 hook，維持原本掃描順序。 */
   if (typeof window._bnSortLayoutsForDisplay === 'function') {

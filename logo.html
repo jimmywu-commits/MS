@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LOGO 比例檢查</title>
+<!--
+  logo.html：批量上傳 LOGO，先用 MS 上傳 LOGO 時同一套去邊技術
+  （shopee2/js/logo-autotrim-plugin.js 的 BNLogoTrim.trim：透明／白底／單色底都裁掉四周留白），
+  再依 LOGO 實際範圍評估比例（5:5、6:4、4:6…）與 MS 的方／橫判斷（BNLogoTrim.classify：
+  4:6～6:4 算方，比 6:4 更寬算橫）。判斷規則直接呼叫同一支檔案，跟編輯器永遠一致。
+-->
+<style>
+:root{
+  --teal:#4d9b95;--teal-dark:#357872;--teal-tint:#e6f2f0;
+  --ink:#1f2a28;--ink2:#5b6b67;--ink3:#8a9995;--border:#dfe6e4;--bg:#f4f6f5;--card:#fff;
+  --sq:#2f7d6d;--sq-tint:#e3f3ef;--hz:#b45309;--hz-tint:#fdf0e1;--warn:#b42318;--warn-tint:#fdeceb;
+  --check-a:#ffffff;--check-b:#e9eeed;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --ink:#e7eeec;--ink2:#a9b8b4;--ink3:#7f8f8b;--border:#2e3a38;--bg:#151b1a;--card:#1d2523;
+    --teal-tint:#1f3330;--sq:#6fd1bd;--sq-tint:#183530;--hz:#f2a65a;--hz-tint:#3a2a18;--warn:#ff8a80;--warn-tint:#3a1f1d;
+    --check-a:#2a3331;--check-b:#222a29;
+  }
+}
+*{box-sizing:border-box;}
+html,body{margin:0;}
+body{background:var(--bg);color:var(--ink);font-family:"PingFang TC","Microsoft JhengHei","Segoe UI",Arial,sans-serif;font-size:14px;line-height:1.6;}
+.wrap{max-width:1180px;margin:0 auto;padding:24px 16px 48px;}
+h1{margin:0;font-size:22px;letter-spacing:.02em;}
+.sub{margin:4px 0 18px;color:var(--ink2);font-size:13px;}
+.rule{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px;font-size:12px;color:var(--ink2);}
+.rule span{padding:4px 10px;border:1px solid var(--border);border-radius:100px;background:var(--card);}
+.rule b.sq{color:var(--sq);} .rule b.hz{color:var(--hz);}
+.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:150px;padding:20px;
+  border:2px dashed var(--border);border-radius:14px;background:var(--card);text-align:center;transition:border-color .15s,background .15s;}
+.drop.over{border-color:var(--teal);background:var(--teal-tint);}
+.drop p{margin:0;color:var(--ink2);}
+.btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;}
+button{font:inherit;font-size:13px;padding:7px 14px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--ink);cursor:pointer;}
+button:hover:not(:disabled){border-color:var(--teal);}
+button.primary{background:var(--teal);border-color:var(--teal);color:#fff;}
+button:disabled{opacity:.45;cursor:not-allowed;}
+input[type=file]{display:none;}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:18px 0 12px;}
+.stats{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0;}
+.chip{padding:5px 12px;border-radius:100px;border:1px solid var(--border);background:var(--card);font-size:12.5px;cursor:pointer;}
+.chip[aria-pressed="true"]{background:var(--teal);border-color:var(--teal);color:#fff;}
+.chip b{font-variant-numeric:tabular-nums;}
+.progress{font-size:12.5px;color:var(--ink2);}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;}
+.card{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:12px;background:var(--card);overflow:hidden;}
+.thumb{position:relative;height:170px;display:flex;align-items:center;justify-content:center;padding:14px;
+  background-color:var(--check-a);background-image:linear-gradient(45deg,var(--check-b) 25%,transparent 25%,transparent 75%,var(--check-b) 75%),linear-gradient(45deg,var(--check-b) 25%,transparent 25%,transparent 75%,var(--check-b) 75%);
+  background-size:16px 16px;background-position:0 0,8px 8px;border-bottom:1px solid var(--border);}
+.thumb img{max-width:100%;max-height:100%;object-fit:contain;outline:1px dashed rgba(77,155,149,.7);outline-offset:0;}
+.thumb .shape{position:absolute;top:10px;left:10px;padding:2px 10px;border-radius:100px;font-size:12px;font-weight:700;}
+.shape.square{background:var(--sq-tint);color:var(--sq);}
+.shape.horizontal{background:var(--hz-tint);color:var(--hz);}
+.shape.pending{background:var(--bg);color:var(--ink3);}
+.body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:8px;flex:1;}
+.name{font-weight:700;font-size:13px;word-break:break-all;}
+.ratio{display:flex;align-items:baseline;gap:10px;}
+.ratio .big{font-size:28px;font-weight:800;letter-spacing:.02em;font-variant-numeric:tabular-nums;}
+.ratio .exact{color:var(--ink2);font-size:12px;font-variant-numeric:tabular-nums;}
+.meter{position:relative;height:8px;border-radius:100px;background:linear-gradient(90deg,var(--sq-tint) 0 60%,var(--hz-tint) 60% 100%);}
+.meter i{position:absolute;top:-4px;width:3px;height:16px;border-radius:2px;background:var(--ink);transform:translateX(-50%);}
+.meter-l{position:relative;height:15px;font-size:10.5px;color:var(--ink3);margin-top:-4px;}
+.meter-l span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap;}
+.meter-l span:first-child{transform:none;} .meter-l span:last-child{transform:translateX(-100%);}
+.meter-l .edge{color:var(--hz);font-weight:700;transform:translateX(0);padding-left:3px;}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12px;}
+dt{color:var(--ink3);} dd{margin:0;color:var(--ink2);word-break:break-all;}
+.sw{display:inline-block;width:11px;height:11px;border-radius:3px;border:1px solid var(--border);vertical-align:-1px;margin-right:4px;}
+.note{font-size:12px;padding:6px 9px;border-radius:8px;background:var(--warn-tint);color:var(--warn);}
+.note.info{background:var(--teal-tint);color:var(--teal-dark);}
+.card .acts{display:flex;gap:6px;margin-top:auto;padding-top:4px;}
+.card .acts button{flex:1;font-size:12px;padding:6px 8px;}
+.empty{padding:28px;text-align:center;color:var(--ink3);}
+@media (max-width:520px){ .ratio .big{font-size:24px;} .thumb{height:150px;} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>LOGO 比例檢查</h1>
+  <p class="sub">批量上傳 LOGO：先用 MS 上傳 LOGO 時同一套方式裁掉四周的透明／白底／單色底，再依 LOGO 實際範圍算出幾比幾，並判斷 MS 會套方 LOGO 還是橫 LOGO 版位。</p>
+  <div class="rule">
+    <span><b class="sq">方 LOGO</b>：4:6 ～ 6:4（寬÷高 0.67～1.5，含 5:5）</span>
+    <span><b class="hz">橫 LOGO</b>：比 6:4 更寬（寬÷高 &gt; 1.5）</span>
+    <span>比 4:6 更窄的直式：版位沒有直式版，比照方 LOGO</span>
+    <span>同時上傳 2 張以上 LOGO：MS 一律用橫版</span>
+  </div>
+
+  <div class="drop" id="drop">
+    <p><b>把 LOGO 圖片或整個資料夾拖到這裡</b></p>
+    <p style="font-size:12px">PNG、JPG、WEBP 皆可；圖片只在這台電腦處理，不會上傳到任何地方</p>
+    <div class="btns">
+      <button type="button" class="primary" id="pick-files">選擇圖片</button>
+      <button type="button" id="pick-folder">選擇資料夾</button>
+    </div>
+    <input type="file" id="file-input" accept="image/*" multiple>
+    <input type="file" id="folder-input" webkitdirectory directory multiple>
+  </div>
+
+  <div class="bar">
+    <div class="stats" id="stats" role="group" aria-label="篩選"></div>
+    <span class="progress" id="progress" aria-live="polite"></span>
+    <button type="button" id="dl-zip" disabled>下載裁好的 LOGO（ZIP）</button>
+    <button type="button" id="dl-csv" disabled>匯出結果（CSV）</button>
+    <button type="button" id="clear" disabled>清除</button>
+  </div>
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty">還沒有上傳 LOGO</div>
+</div>
+
+<script src="shopee2/js/logo-autotrim-plugin.js?v=20261203-logo-tool"></script>
+<script src="JS/vendor/jszip-3.10.1.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  var items = [];          /* { id, file, name, url, status, result, error } */
+  var queue = [];
+  var busy = false;
+  var filter = 'all';
+  var seq = 0;
+  var NEAR = 0.1;          /* 寬高比離 1.5（6:4）或 0.667（4:6）在這個範圍內，提醒接近界線 */
+  var SQUARE_MAX = 1.5, SQUARE_MIN = 4 / 6;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var grid = $('grid');
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function classify(ratio) {
+    return window.BNLogoTrim && window.BNLogoTrim.classify
+      ? window.BNLogoTrim.classify(ratio)
+      : (ratio > SQUARE_MAX + 1e-6 ? 'horizontal' : 'square');
+  }
+  /* 「幾比幾」：寬＋高＝10 的比例，四捨五入到整數（5:5、6:4、4:6、7:3…）；另給一位小數的精確值 */
+  function tenSplit(ratio) {
+    var w = 10 * ratio / (1 + ratio);
+    var rw = Math.max(1, Math.min(9, Math.round(w)));
+    return { label: rw + ' : ' + (10 - rw), exact: w.toFixed(2) + ' : ' + (10 - w).toFixed(2) };
+  }
+  function nearBoundary(ratio) {
+    if (Math.abs(ratio - SQUARE_MAX) <= NEAR * SQUARE_MAX) return ratio > SQUARE_MAX + 1e-6
+      ? '比 6:4 略寬（寬÷高 ' + ratio.toFixed(2) + ' > 1.5），判為橫 LOGO；再窄一點就會變成方 LOGO'
+      : '在 6:4 以內（寬÷高 ' + ratio.toFixed(2) + ' ≤ 1.5），判為方 LOGO；再寬一點就會變成橫 LOGO';
+    if (Math.abs(ratio - SQUARE_MIN) <= NEAR * SQUARE_MIN && ratio < SQUARE_MIN) return '比 4:6 更窄的直式 LOGO，MS 會比照方 LOGO';
+    if (ratio < SQUARE_MIN) return '比 4:6 更窄的直式 LOGO，MS 會比照方 LOGO（放進方版位會偏小）';
+    return '';
+  }
+  var BG_LABEL = { transparent: '透明底', white: '白底', solid: '有色單色底', none: '照片／漸層底（無法判斷，未裁）' };
+  var REASON_LABEL = {
+    'no-box': '底色不是單色或整張都是內容，維持原圖',
+    'too-small': '偵測到的內容太小，判定誤判，維持原圖',
+    'no-gain': '四周幾乎沒有留白，維持原圖',
+    'error': '讀圖失敗，維持原圖'
+  };
+
+  function isImage(file) {
+    return file && (/^image\//.test(file.type) || /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(file.name || ''));
+  }
+  function addFiles(list) {
+    var added = 0;
+    Array.prototype.forEach.call(list || [], function (file) {
+      if (!isImage(file)) return;
+      var item = { id: ++seq, file: file, name: file.webkitRelativePath || file.name, url: URL.createObjectURL(file), status: 'pending' };
+      items.push(item);
+      queue.push(item);
+      added++;
+    });
+    if (added) { render(); pump(); }
+  }
+  function readAsDataUrl(file) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(r.result); };
+      r.onerror = function () { reject(r.error); };
+      r.readAsDataURL(file);
+    });
+  }
+  /* 一張一張處理，避免一次丟幾十張大圖把記憶體吃光 */
+  function pump() {
+    if (busy) return;
+    var item = queue.shift();
+    if (!item) { setProgress(''); return; }
+    busy = true;
+    var doneCount = items.filter(function (i) { return i.status !== 'pending'; }).length;
+    setProgress('處理中 ' + (doneCount + 1) + ' / ' + items.length + '：' + item.name);
+    readAsDataUrl(item.file).then(function (dataUrl) {
+      return window.BNLogoTrim.trim(dataUrl);
+    }).then(function (res) {
+      item.result = res;
+      item.status = 'done';
+      return new Promise(function (resolve) {
+        var img = new Image();
+        img.onload = function () { item.outW = img.naturalWidth; item.outH = img.naturalHeight; resolve(); };
+        img.onerror = function () { resolve(); };
+        img.src = res.src;
+      });
+    }).catch(function (err) {
+      item.status = 'error';
+      item.error = err && err.message || String(err);
+    }).then(function () {
+      busy = false;
+      renderCard(item);
+      renderStats();
+      setTimeout(pump, 0);
+    });
+  }
+  function setProgress(text) { $('progress').textContent = text; }
+
+  function bucketOf(item) {
+    if (item.status !== 'done') return 'pending';
+    return item.result.shape;
+  }
+  function isNear(item) {
+    return item.status === 'done' && !!nearBoundary(item.result.ratio);
+  }
+  function visible(item) {
+    if (filter === 'all') return true;
+    if (filter === 'near') return isNear(item);
+    return bucketOf(item) === filter;
+  }
+
+  function cardHtml(item) {
+    if (item.status === 'pending') {
+      return '<div class="thumb"><span class="shape pending">分析中</span><img alt="" src="' + esc(item.url) + '"></div>' +
+        '<div class="body"><div class="name">' + esc(item.name) + '</div></div>';
+    }
+    if (item.status === 'error') {
+      return '<div class="thumb"><img alt="" src="' + esc(item.url) + '"></div>' +
+        '<div class="body"><div class="name">' + esc(item.name) + '</div><div class="note">讀取失敗：' + esc(item.error) + '</div></div>';
+    }
+    var r = item.result;
+    var split = tenSplit(r.ratio);
+    var shapeLabel = r.shape === 'horizontal' ? '橫 LOGO' : '方 LOGO';
+    var near = nearBoundary(r.ratio);
+    /* 刻度：寬占 0～100%（10:0）；60% 是 6:4 界線 */
+    var pos = Math.max(0, Math.min(100, 100 * r.ratio / (1 + r.ratio)));
+    var box = r.box || { width: item.outW || 0, height: item.outH || 0 };
+    var nat = r.box && r.box.natural ? r.box.natural : { width: item.outW || 0, height: item.outH || 0 };
+    var bg = BG_LABEL[r.bgType] || '';
+    var sw = r.bgColor ? '<span class="sw" style="background:' + esc(r.bgColor) + '"></span>' : '';
+    var trimText = r.trimmed
+      ? '已裁掉四周留白：' + nat.width + '×' + nat.height + ' → ' + box.width + '×' + box.height + ' px'
+      : (REASON_LABEL[r.reason] || '維持原圖');
+    return '<div class="thumb"><span class="shape ' + r.shape + '">' + shapeLabel + '</span>' +
+      '<img alt="' + esc(item.name) + '" src="' + esc(r.src) + '"></div>' +
+      '<div class="body">' +
+        '<div class="name">' + esc(item.name) + '</div>' +
+        '<div class="ratio"><span class="big">' + split.label + '</span><span class="exact">精確 ' + split.exact + '<br>寬÷高 ' + r.ratio.toFixed(2) + '</span></div>' +
+        '<div class="meter" title="左邊越窄、右邊越寬；60% 位置是 6:4 界線"><i style="left:' + pos.toFixed(1) + '%"></i></div>' +
+        '<div class="meter-l"><span style="left:0">← 窄</span><span style="left:50%">5:5</span><span class="edge" style="left:60%">6:4</span><span style="left:100%">寬 →</span></div>' +
+        '<dl>' +
+          '<dt>LOGO 範圍</dt><dd>' + (r.box ? r.box.width + '×' + r.box.height : (item.outW + '×' + item.outH)) + ' px</dd>' +
+          '<dt>底色</dt><dd>' + sw + esc(bg) + (r.bgColor ? ' ' + esc(r.bgColor) : '') + '</dd>' +
+          '<dt>去邊</dt><dd>' + esc(trimText) + '</dd>' +
+          '<dt>MS 版位</dt><dd>' + (r.shape === 'horizontal' ? '套「橫 LOGO」版（HBN 橫、DDcard 橫…）' : '套「方 LOGO」版（HBN 方、DDcard 方…）') + '</dd>' +
+        '</dl>' +
+        (near ? '<div class="note">' + esc(near) + '</div>' : '') +
+        '<div class="acts"><button type="button" data-act="dl">下載裁好的 PNG</button><button type="button" data-act="rm">移除</button></div>' +
+      '</div>';
+  }
+  function renderCard(item) {
+    var el = grid.querySelector('[data-id="' + item.id + '"]');
+    if (!el) return;
+    el.innerHTML = cardHtml(item);
+    el.hidden = !visible(item);
+  }
+  function render() {
+    var existing = {};
+    Array.prototype.forEach.call(grid.children, function (el) { existing[el.getAttribute('data-id')] = el; });
+    items.forEach(function (item) {
+      var el = existing[item.id];
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'card';
+        el.setAttribute('data-id', item.id);
+        el.innerHTML = cardHtml(item);
+        grid.appendChild(el);
+      }
+      el.hidden = !visible(item);
+      delete existing[item.id];
+    });
+    Object.keys(existing).forEach(function (id) { existing[id].remove(); });
+    renderStats();
+  }
+  function renderStats() {
+    var done = items.filter(function (i) { return i.status === 'done'; });
+    var counts = {
+      all: items.length,
+      square: done.filter(function (i) { return i.result.shape === 'square'; }).length,
+      horizontal: done.filter(function (i) { return i.result.shape === 'horizontal'; }).length,
+      near: done.filter(isNear).length
+    };
+    var defs = [['all', '全部'], ['square', '方 LOGO'], ['horizontal', '橫 LOGO'], ['near', '接近界線／直式']];
+    $('stats').innerHTML = items.length ? defs.map(function (d) {
+      return '<button type="button" class="chip" data-filter="' + d[0] + '" aria-pressed="' + (filter === d[0]) + '">' +
+        d[1] + ' <b>' + counts[d[0]] + '</b></button>';
+    }).join('') : '';
+    $('empty').hidden = items.length > 0;
+    $('dl-zip').disabled = !done.length || typeof JSZip !== 'function';
+    $('dl-csv').disabled = !done.length;
+    $('clear').disabled = !items.length;
+  }
+
+  function baseName(name) {
+    return String(name || 'logo').split('/').pop().replace(/\.[^.]+$/, '') || 'logo';
+  }
+  function dataUrlToBlob(dataUrl) {
+    return fetch(dataUrl).then(function (r) { return r.blob(); });
+  }
+  function saveBlob(blob, filename) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }
+  function outputName(item) {
+    var r = item.result;
+    var split = tenSplit(r.ratio).label.replace(/\s/g, '').replace(':', '比');
+    return baseName(item.name) + '_' + (r.shape === 'horizontal' ? '橫' : '方') + '_' + split + '.png';
+  }
+
+  grid.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    var card = btn.closest('.card');
+    var id = Number(card.getAttribute('data-id'));
+    var item = items.filter(function (i) { return i.id === id; })[0];
+    if (!item) return;
+    if (btn.getAttribute('data-act') === 'dl') {
+      dataUrlToBlob(item.result.src).then(function (blob) { saveBlob(blob, outputName(item)); });
+    } else {
+      URL.revokeObjectURL(item.url);
+      items = items.filter(function (i) { return i !== item; });
+      queue = queue.filter(function (i) { return i !== item; });
+      render();
+    }
+  });
+  $('stats').addEventListener('click', function (e) {
+    var chip = e.target.closest('[data-filter]');
+    if (!chip) return;
+    filter = chip.getAttribute('data-filter');
+    render();
+  });
+  $('dl-zip').addEventListener('click', function () {
+    var done = items.filter(function (i) { return i.status === 'done'; });
+    if (!done.length || typeof JSZip !== 'function') return;
+    var zip = new JSZip();
+    var used = {};
+    setProgress('打包中…');
+    Promise.all(done.map(function (item) {
+      return dataUrlToBlob(item.result.src).then(function (blob) {
+        var folder = item.result.shape === 'horizontal' ? '橫LOGO/' : '方LOGO/';
+        var name = outputName(item);
+        var key = folder + name, n = 2;
+        while (used[key]) key = folder + name.replace(/\.png$/, '_' + (n++) + '.png');
+        used[key] = true;
+        zip.file(key, blob);
+      });
+    })).then(function () {
+      return zip.generateAsync({ type: 'blob' });
+    }).then(function (blob) {
+      saveBlob(blob, 'LOGO比例檢查_' + new Date().toISOString().slice(0, 10) + '.zip');
+      setProgress('');
+    }).catch(function (err) {
+      setProgress('打包失敗：' + (err && err.message || err));
+    });
+  });
+  $('dl-csv').addEventListener('click', function () {
+    var rows = [['檔名', '判斷', '幾比幾', '精確比例', '寬÷高', 'LOGO寬px', 'LOGO高px', '底色', '底色色碼', '去邊', '提醒']];
+    items.filter(function (i) { return i.status === 'done'; }).forEach(function (item) {
+      var r = item.result, split = tenSplit(r.ratio);
+      var w = r.box ? r.box.width : item.outW, h = r.box ? r.box.height : item.outH;
+      rows.push([item.name, r.shape === 'horizontal' ? '橫LOGO' : '方LOGO', split.label.replace(/\s/g, ''), split.exact.replace(/\s/g, ''),
+        r.ratio.toFixed(3), w, h, BG_LABEL[r.bgType] || '', r.bgColor || '', r.trimmed ? '已裁' : (REASON_LABEL[r.reason] || '未裁'), nearBoundary(r.ratio)]);
+    });
+    var csv = '﻿' + rows.map(function (row) {
+      return row.map(function (v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',');
+    }).join('\r\n');
+    saveBlob(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'LOGO比例檢查.csv');
+  });
+  $('clear').addEventListener('click', function () {
+    items.forEach(function (i) { URL.revokeObjectURL(i.url); });
+    items = []; queue = []; filter = 'all';
+    render();
+    setProgress('');
+  });
+
+  $('pick-files').addEventListener('click', function () { $('file-input').click(); });
+  $('pick-folder').addEventListener('click', function () { $('folder-input').click(); });
+  $('file-input').addEventListener('change', function () { addFiles(this.files); this.value = ''; });
+  $('folder-input').addEventListener('change', function () { addFiles(this.files); this.value = ''; });
+
+  /* 拖曳：支援直接拖資料夾（逐層讀出裡面的圖片） */
+  var drop = $('drop');
+  ['dragenter', 'dragover'].forEach(function (t) {
+    document.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add('over'); });
+  });
+  ['dragleave', 'drop'].forEach(function (t) {
+    document.addEventListener(t, function (e) {
+      e.preventDefault();
+      if (t === 'dragleave' && e.relatedTarget) return;
+      drop.classList.remove('over');
+    });
+  });
+  function readEntry(entry, path) {
+    return new Promise(function (resolve) {
+      if (entry.isFile) {
+        entry.file(function (file) {
+          try { Object.defineProperty(file, 'webkitRelativePath', { value: path + file.name }); } catch (e) {}
+          resolve([file]);
+        }, function () { resolve([]); });
+      } else if (entry.isDirectory) {
+        var reader = entry.createReader(), all = [];
+        (function next() {
+          reader.readEntries(function (entries) {
+            if (!entries.length) {
+              Promise.all(all.map(function (en) { return readEntry(en, path + entry.name + '/'); }))
+                .then(function (lists) { resolve([].concat.apply([], lists)); });
+              return;
+            }
+            all = all.concat(Array.prototype.slice.call(entries));
+            next();
+          }, function () { resolve([]); });
+        })();
+      } else resolve([]);
+    });
+  }
+  document.addEventListener('drop', function (e) {
+    var dt = e.dataTransfer;
+    if (!dt) return;
+    var entries = Array.prototype.map.call(dt.items || [], function (it) {
+      return it.webkitGetAsEntry ? it.webkitGetAsEntry() : null;
+    }).filter(Boolean);
+    if (entries.length) {
+      Promise.all(entries.map(function (en) { return readEntry(en, ''); }))
+        .then(function (lists) { addFiles([].concat.apply([], lists)); });
+    } else {
+      addFiles(dt.files);
+    }
+  });
+
+  if (!window.BNLogoTrim) {
+    setProgress('讀不到 shopee2/js/logo-autotrim-plugin.js，請把 logo.html 放在 MS 資料夾根目錄。');
+    $('pick-files').disabled = $('pick-folder').disabled = true;
+  }
+  render();
+})();
+</script>
+</body>
+</html>

@@ -696,6 +696,69 @@
       if(/方|square|vertical|portrait/i.test(name)) return 'square';
       return '';
     }
+    /* 2026-12-03：獨立開啟的曝光資源，方／橫／無 LOGO 三種版本視為同一家族一起判斷：
+       - 還沒上傳 LOGO：有「無 LOGO」版的家族（例如 DDcard）只留無 LOGO，方／橫先不出現；
+         沒有無 LOGO 版的家族（HBN、FB POST…）維持原本的方／橫勾選。
+       - 上傳了方 LOGO：只留方版，橫版與無 LOGO 版取消；橫 LOGO 同理。
+       家族裡全部被使用者手動取消時不強制勾回（只有無 LOGO 單一版本的家族照舊跟著 LOGO 有無切換）。 */
+    function logoFamilyVariantOf(layout){
+      return isNoLogoLayout(layout) ? 'none' : getLogoLayoutVariant(layout);
+    }
+    function logoFamilyKeyOf(layout){
+      return normalizePairName(String((layout && (layout.name || layout.file)) || '').replace(/無\s*/g, ''));
+    }
+    function applyStandaloneLogoFamilies(mode){
+      if(typeof window.loadLayouts !== 'function') return false;
+      var groups = {};
+      (window.loadLayouts() || []).forEach(function(layout){
+        if(!layout || layout.enabled === false) return;
+        var variant = logoFamilyVariantOf(layout);
+        if(!variant) return;
+        var key = logoFamilyKeyOf(layout);
+        if(!key) return;
+        if(!groups[key]) groups[key] = {none:[], square:[], horizontal:[]};
+        groups[key][variant].push(layout);
+      });
+      var getChecked = typeof window.getLayoutCheckedValue === 'function' ? window.getLayoutCheckedValue : null;
+      var desiredById = {};
+      function want(list, on){ list.forEach(function(layout){ desiredById[layout.id] = !!on; }); }
+      Object.keys(groups).forEach(function(key){
+        var g = groups[key];
+        var noneOnly = g.none.length && !g.square.length && !g.horizontal.length;
+        if(noneOnly){ want(g.none, mode === 'none'); return; }
+        if(getChecked){
+          var anyActive = g.none.some(getChecked) || g.square.some(getChecked) || g.horizontal.some(getChecked);
+          if(!anyActive) return;
+        }
+        if(mode === 'none'){
+          if(!g.none.length) return; /* 沒有無 LOGO 版：方／橫照舊 */
+          want(g.none, true); want(g.square, false); want(g.horizontal, false);
+          return;
+        }
+        want(g.none, false);
+        if(g.square.length && g.horizontal.length){
+          want(g.square, mode === 'square'); want(g.horizontal, mode === 'horizontal');
+        }else{
+          want(g.square, true); want(g.horizontal, true);
+        }
+      });
+      if(!Object.keys(desiredById).length) return false;
+      var changed = false;
+      if(typeof window.setLayoutChecks === 'function'){
+        changed = window.setLayoutChecks(desiredById);
+      }else{
+        var nextChecked = window.checked || (window.checked = {});
+        Object.keys(desiredById).forEach(function(id){
+          if(nextChecked[id] !== desiredById[id]){ nextChecked[id] = desiredById[id]; changed = true; }
+        });
+        if(changed){
+          if(typeof window.renderChecks === 'function') window.renderChecks();
+          if(typeof window.renderPreviews === 'function' && !window._bnExporting) window.renderPreviews();
+        }
+      }
+      if(changed) markStateDirty();
+      return changed;
+    }
     function applyLogoLayoutVariant(mode){
       if(mode !== 'square' && mode !== 'horizontal') return false;
       /* BODA 等級外掛會接管排版清單的 checked／userTouched 狀態；
@@ -704,58 +767,8 @@
       if(typeof window.bnAutoSelectLogoVariant === 'function'){
         return !!window.bnAutoSelectLogoVariant(mode, true);
       }
-      if(typeof window.loadLayouts !== 'function') return false;
-      var layouts = window.loadLayouts() || [];
-      var groups = {};
-      layouts.forEach(function(layout){
-        if(layout.enabled === false) return;
-        var variant = getLogoLayoutVariant(layout);
-        if(!variant) return;
-        var key = normalizePairName(layout.name || layout.file);
-        if(!key) return;
-        if(!groups[key]) groups[key] = {square:[], horizontal:[]};
-        groups[key][variant].push(layout);
-      });
-
-      var desiredById = {};
-      var getChecked = typeof window.getLayoutCheckedValue === 'function'
-                       ? window.getLayoutCheckedValue : null;
-      Object.keys(groups).forEach(function(key){
-        var pair = groups[key];
-        if(!pair.square.length || !pair.horizontal.length) return;
-        /* 使用者已手動取消該配對的所有版位時，不強制重新啟用 */
-        if(getChecked){
-          var anyActive = pair.square.some(getChecked) || pair.horizontal.some(getChecked);
-          if(!anyActive) return;
-        }
-        pair.square.forEach(function(layout){
-          desiredById[layout.id] = mode === 'square';
-        });
-        pair.horizontal.forEach(function(layout){
-          desiredById[layout.id] = mode === 'horizontal';
-        });
-      });
-
-      var changed = false;
-      if(typeof window.setLayoutChecks === 'function'){
-        /* 由主編輯器直接更新 renderPreviews() 真正使用的 checked 變數。 */
-        changed = window.setLayoutChecks(desiredById);
-      }else{
-        /* 舊版入口的相容備援。 */
-        var nextChecked = window.checked || (window.checked = {});
-        Object.keys(desiredById).forEach(function(id){
-          var next = desiredById[id];
-          if(nextChecked[id] !== next){ nextChecked[id] = next; changed = true; }
-        });
-        if(changed){
-          if(typeof window.renderChecks === 'function') window.renderChecks();
-          if(typeof window.renderPreviews === 'function' && !window._bnExporting) window.renderPreviews();
-        }
-      }
-      if(changed){
-        markStateDirty();
-      }
-      return changed;
+      /* 獨立開啟：方／橫／無 LOGO 三版一起判斷（見 applyStandaloneLogoFamilies） */
+      return applyStandaloneLogoFamilies(mode);
     }
     /* 無 LOGO 版位（例如 ddcard無logo）：完全沒有上傳 LOGO 時預設維持勾選，
        一旦上傳了任一 LOGO 就自動取消勾選；若之後把 LOGO 全部移除，再自動恢復勾選。
@@ -807,7 +820,13 @@
       var seq = ++_bnLogoLayoutSelectSeq;
       var manualRevision = Number(window._bnLogoLayoutManualRevision) || 0;
       var logos = window._bnLogos || [];
-      applyNoLogoLayoutSelection(logos.length > 0);
+      /* 獨立開啟（沒有 BODA 等級外掛）：沒 LOGO 時只留無 LOGO 版；有 LOGO 時等量完比例，
+         由 applyStandaloneLogoFamilies 一次決定方／橫／無（無 LOGO 版也在那裡取消）。 */
+      if(typeof window.bnAutoSelectLogoVariant !== 'function'){
+        if(!logos.length) return Promise.resolve(applyStandaloneLogoFamilies('none'));
+      }else{
+        applyNoLogoLayoutSelection(logos.length > 0);
+      }
       if(!logos.length){
         /* 沒有 LOGO 時，等級外掛會切回一般 LPBN_APP／LPBN_PC。 */
         if(typeof window.bnAutoSelectLogoVariant === 'function'){

@@ -24440,7 +24440,9 @@ function applyImportTextRulesToColumns(columns) {
         col.data[key] = transformed.text;
         result.changed++;
       }
-      transformed.messages.forEach(function (message) {
+      var notes = transformed.messages.length || !transformed.blocked
+        ? transformed.messages : ['已移除不能使用的禁用語，請確認文字內容'];
+      notes.forEach(function (message) {
         if (result.messages.indexOf(message) === -1) result.messages.push(message);
       });
     });
@@ -24504,6 +24506,12 @@ function showImportTextRuleMenu(event, el, col, key) {
   var selectedText = String(selection.toString() || '');
   if (!selectedText.trim()) return;
   var savedRange = range.cloneRange();
+  /* 只選到數字（沒選到前面的 $）時，把緊貼在前面的 $ 一起算進來，否則選單會誤判成「沒加 $」。 */
+  if (selectedText.charAt(0) !== '$' && savedRange.startContainer.nodeType === 3 && savedRange.startOffset > 0 &&
+      savedRange.startContainer.textContent.charAt(savedRange.startOffset - 1) === '$') {
+    savedRange.setStart(savedRange.startContainer, savedRange.startOffset - 1);
+    selectedText = '$' + selectedText;
+  }
   var exempt = importTextExemptOf(col, key);
   var cleanSelected = selectedText.replace(/[$,\s]/g, '');
   var isPureNumber = /^\d+$/.test(cleanSelected);
@@ -24614,6 +24622,7 @@ function applyImportCanvasTextRules(el, col, idx, ctxName, key) {
   if (ruled) {
     raw = ruled.text;
     if (ruled.messages.length) showImportTextRuleToast(ruled.messages);
+    else if (ruled.blocked) showImportTextRuleToast(['已移除不能使用的禁用語，請確認文字內容']);
   }
   /* 失焦時同樣只整理排版、不刪字（以前點進去再點出來，多出來的字就被刪掉了）。 */
   var limited = canvasTextRulesEnabled(ctxName) ? layoutCanvasTextNoLoss(el, raw, col, key) : raw;

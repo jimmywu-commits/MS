@@ -7,3 +7,6 @@ output/
 # 工具自動產生的檔案（tools/raster_preview.py 輸出、Python 快取）
 __pycache__/
 tools/_preview/
+
+# 本機測試用暫存（不上傳）
+__draft_test/
