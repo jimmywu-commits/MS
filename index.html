@@ -11814,6 +11814,19 @@ function smartMapEntriesToFields(entries, blockDef) {
       byPosition[pos].forEach(function (it) { ordered.push(it); });
     });
 
+    /* 2026-12-03：每個位置剛好一筆、位置編號（商品圖-2、商品圖-3…）也沒超過版位欄位數時，照編號對位：
+       第 N 個位置放第 N 個欄位。母版只替第一個位置標了 targetKey（例如 B-3-2 左邊的商品圖＝productImg）時，
+       剩下的是 -2、-3；以前從第一個欄位開始依序排、遇到已佔用就跳過，
+       三張商品圖的中間那張會不見、右邊那張跑到中間。位置從 1 連號時結果跟以前一樣。 */
+    var onePerPosition = positions.every(function (pos) { return byPosition[pos].length === 1; });
+    if (onePerPosition && positions[0] >= 1 && positions[positions.length - 1] <= available.length) {
+      positions.forEach(function (pos) {
+        var key = available[pos - 1];
+        if (!keyedFieldKeys[key]) data[key] = byPosition[pos][0].value;
+      });
+      return;
+    }
+
     if (available.length >= ordered.length) {
       /* D-3-1：10 筆內文對到 content、content2…content10；
          一般左右版位的一筆一欄也同樣走這條。 */
@@ -12184,28 +12197,53 @@ function parseLayoutTemplateWorkbook(wb) {
     });
     out.push(item);
   }
+  var LAYOUT_HEADER_PREFIX = /^(?:副區|MSBN|三大保障)[_-]/i;
+  /* 2026-12-03（反饋：活動頁無法正確套入商品）：商品圖等欄位常填「MSBN_02_01」「副區_01」這種檔名，
+     開頭跟版位表頭（MSBN_A-2-1／副區_B-3-1）一樣，以前會被當成新區塊開頭，
+     把上一個版位從這一列切斷，商品圖、品名、連結整段讀不到。
+     表頭列的左邊只會有 B 欄的圖片檔名或其他表頭；同一列左邊（C 欄起）只要有欄位名稱或其他文字，
+     這格就是欄位填的值，不是表頭。這樣圖檔名怎麼取都不會被誤認。 */
+  function isFieldValueCell(row, col) {
+    for (var c = col - 1; c > DATA_FIRST_COL; c--) {
+      var master = masterCell(row, c);
+      var masterCol = master && master.col ? Number(master.col) : c;
+      if (masterCol < c) c = masterCol; /* 合併儲存格直接跳到最左邊那格 */
+      var text = plain(master);
+      if (!text) continue;
+      if (LAYOUT_HEADER_PREFIX.test(text)) return false;
+      return true;
+    }
+    return false;
+  }
+  function isLayoutHeaderCell(row, col) {
+    return isMasterCell(row, col) && LAYOUT_HEADER_PREFIX.test(value(row, col)) && !isFieldValueCell(row, col);
+  }
   function layoutHeadersAt(row) {
     var headers = [];
     for (var col = DATA_FIRST_COL; col <= DATA_LAST_COL; col++) {
-      var text = value(row, col);
       /* 「三大保障_D-2-3」這類表頭其實就是 MSBN 表格版位，一樣要當成區塊開頭 */
-      if (isMasterCell(row, col) && /^(?:副區|MSBN|三大保障)[_-]/i.test(text)) headers.push({ col: col, text: text });
+      if (isLayoutHeaderCell(row, col)) headers.push({ col: col, text: value(row, col) });
     }
     return headers.sort(function (a, b) { return a.col - b.col; });
   }
   var hasNewLayoutMarker = false;
   for (var markerRow = 1; markerRow <= maxRow && !hasNewLayoutMarker; markerRow++) {
     for (var markerCol = DATA_FIRST_COL; markerCol <= DATA_LAST_COL; markerCol++) {
-      if (/^(?:副區|MSBN|三大保障)_/i.test(value(markerRow, markerCol)) && isMasterCell(markerRow, markerCol)) {
+      if (/^(?:副區|MSBN|三大保障)_/i.test(value(markerRow, markerCol)) && isLayoutHeaderCell(markerRow, markerCol)) {
         hasNewLayoutMarker = true;
         break;
       }
     }
   }
   if (!hasNewLayoutMarker) return null;
+  /* A 欄只在每一段的第一列寫素材名稱（副區／MSBN／系統標／系統券／Product Collection／吸底…），欄位列是空的。
+     遇到下一個 A 欄有字的列就換段，MSBN 才不會把後面系統標的「文案」也讀進來。 */
+  function sectionStartsAt(row) {
+    return isMasterCell(row, 1) && !!value(row, 1);
+  }
   function nextSectionRow(startRow) {
     for (var row = startRow + 1; row <= maxRow; row++) {
-      if (layoutHeadersAt(row).length || /^吸底[_-]/.test(value(row, 1)) || /^吸底[_-]/.test(value(row, 2))) return row;
+      if (layoutHeadersAt(row).length || sectionStartsAt(row) || /^吸底[_-]/.test(value(row, 1)) || /^吸底[_-]/.test(value(row, 2))) return row;
     }
     return maxRow + 1;
   }
@@ -16482,6 +16520,7 @@ function pushUniqueImageMatchMessage(list, message) {
    再做「唯一候選才採用」的寬鬆比對，從已上傳素材自動套入實際圖片網址。 */
 function autoMatchImagesToColumns() {
   var report = { matched: 0, fuzzy: [], unresolved: [], ambiguous: [] };
+  var pendingBuiltinIcons = {};
   currentImportColumns.forEach(function (col) {
     var def = BNCore.getBlock(col.blockId);
     if (!def) return;
@@ -16520,7 +16559,9 @@ function autoMatchImagesToColumns() {
            pushUniqueImageMatchMessage(report.ambiguous, String(part).trim() + '（候選：' +
              match.candidates.map(function (img) { return img.name; }).filter(Boolean).slice(0, 3).join('、') + '）');
          } else {
-           pushUniqueImageMatchMessage(report.unresolved, String(part).trim());
+           var builtinIconPath = builtinImportIconPathFor(part);
+           if (builtinIconPath && !builtinImportIconFailed[builtinIconPath]) pendingBuiltinIcons[builtinIconPath] = true;
+           else pushUniqueImageMatchMessage(report.unresolved, String(part).trim());
          }
          return part;
        });
@@ -16530,7 +16571,49 @@ function autoMatchImagesToColumns() {
   });
   lastImportImageMatchReport = report;
   renderUploadImageStatus();
+  var pendingBuiltinIconPaths = Object.keys(pendingBuiltinIcons);
+  if (pendingBuiltinIconPaths.length) loadBuiltinImportIcons(pendingBuiltinIconPaths);
   return report;
+}
+
+/* 2026-12-03：工單說明寫「商品圖欄位可以指定活動頁 ICON 檔名」（例如 icon_優惠券_黃）。
+   這些 icon 在主程式 icon 資料夾，不會在使用者上傳的圖片裡；上傳圖片比對不到時，改用內建 icon，
+   效果跟右側「選擇 ICON」一樣（不加影子）。使用者自己上傳了同名圖片時，仍以上傳的為準。 */
+var builtinImportIconLoading = {};
+var builtinImportIconFailed = {};
+function builtinImportIconPathFor(name) {
+  var key = imageFilenameKey(name);
+  if (!key || /^(https?:|blob:|data:)/i.test(String(name || '').trim())) return '';
+  for (var i = 0; i < IMPORT_ICON_PICKER_FILES.length; i++) {
+    var path = IMPORT_ICON_PICKER_FILES[i];
+    if (imageFilenameKey(path.split('/').pop()) === key) return path;
+  }
+  return '';
+}
+function loadBuiltinImportIcons(paths) {
+  var todo = (paths || []).filter(function (path) { return path && !builtinImportIconLoading[path]; });
+  if (!todo.length) return;
+  todo.forEach(function (path) { builtinImportIconLoading[path] = true; });
+  Promise.all(todo.map(function (path) {
+    return iconFileToDataUrl(path).then(function (dataUrl) {
+      importNoShadowAssetUrls[dataUrl] = true;
+      if (!uploadedImages.some(function (img) { return img && img.url === dataUrl; })) {
+        uploadedImages.push({ name: path.split('/').pop(), url: dataUrl, baseUrl: dataUrl, skipShadow: true });
+      }
+      return true;
+    }).catch(function () {
+      builtinImportIconFailed[path] = true;
+      return true; /* 讀不到也要重跑一次比對，才會列在「找不到的圖片」裡 */
+    }).then(function (done) {
+      delete builtinImportIconLoading[path];
+      return done;
+    });
+  })).then(function () {
+    autoMatchImagesToColumns();
+    renderImageGallery();
+    renderImportFieldsForCurrentColumns();
+    if (typeof saveImportState === 'function') saveImportState();
+  });
 }
 
 /* LOGO 圖欄位不去背、不加影子；只做白邊裁切（白底／透明底）或底色統一（有顏色的底）。商品圖等其他圖片欄位仍用烘好影子的版本。 */
