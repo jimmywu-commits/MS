@@ -12010,6 +12010,113 @@ function workOrderWorksheet(wb, expectedName) {
   return null;
 }
 
+/* 2026-12-03 工單總覽只認「【製作內容文案】」標題往右的表格：
+   有些工單在左邊另外放了一份總表（同樣有 版位／LOGO／Campaign Card 等字樣），整張表掃描會讀錯文案。
+   錨點＝整格文字就是「【製作內容文案】」（括號可省略）；「…下方「製作內容文案」會自動切換…」這種提示文字不算。 */
+var WORK_ORDER_UNRECOGNIZED_MESSAGE = '系統無法辨識您上傳的表單，請確認是否使用最新版工單製作，並重新上傳（詳見操作手冊）';
+function workOrderOverviewAnchor(ws) {
+  if (!ws || typeof ws.getCell !== 'function') return null;
+  var maxRow = Math.min(Number(ws.rowCount) || 0, 200);
+  var maxCol = Math.min(Number(ws.columnCount) || 0, 80);
+  for (var r = 1; r <= maxRow; r++) {
+    for (var c = 1; c <= maxCol; c++) {
+      var cell;
+      try { cell = ws.getCell(r, c); } catch (_) { continue; }
+      if (!cell || (cell.master && cell.master !== cell)) continue;
+      var text = workbookCellPlainString(cell).replace(/[\s　]+/g, '');
+      if (!text || /[「」]/.test(text)) continue;
+      if (/^[【\[［]?製作內容文案(?:[】\]］]|$)/.test(text)) return { row: r, col: c };
+    }
+  }
+  return null;
+}
+/* 唯讀的「欄位視窗」：錨點左邊的欄一律當空白，並把錨點欄移到 B 欄（與標準工單同位置），
+   讓既有讀取器（欄數上限、B 欄舊版退路）照原本的座標運作。回傳的儲存格仍是原本的儲存格物件。 */
+function workOrderColumnWindow(ws, firstCol) {
+  var offset = Math.max(0, firstCol - 2);
+  function blank(r, c) {
+    var cell = { value: null, text: '', type: 0, isMerged: false, address: '__overview_blank_' + r + '_' + c, row: r, col: c };
+    cell.master = cell;
+    return cell;
+  }
+  function columnNumber(letters) {
+    var n = 0;
+    for (var i = 0; i < letters.length; i++) n = n * 26 + (letters.charCodeAt(i) - 64);
+    return n;
+  }
+  return {
+    name: ws.name, title: ws.title, state: ws.state,
+    rowCount: ws.rowCount,
+    columnCount: Math.max(0, (Number(ws.columnCount) || 0) - offset),
+    overviewAnchor: null,
+    getCell: function (r, c) {
+      if (c == null && typeof r === 'string') {
+        var m = /^\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(r.trim());
+        if (!m) return ws.getCell(r);
+        c = columnNumber(m[1].toUpperCase());
+        r = Number(m[2]);
+      }
+      var realCol = Number(c) + offset;
+      if (realCol < firstCol) return blank(r, c);
+      var cell = ws.getCell(r, realCol);
+      /* 從左邊總表橫跨進來的合併格也不讀。 */
+      if (cell && cell.master && cell.master !== cell && Number(cell.master.col) < firstCol) return blank(r, c);
+      return cell;
+    }
+  };
+}
+/* 匯入時讀工單總覽一律用這個：有錨點→只看錨點欄以右；沒有錨點（MS 自己匯出的舊版工單）→原表。
+   會寫回工單的流程（下載工單）不要用這個，要用 workOrderWorksheet 拿真正的頁簽。 */
+function workOrderOverviewSheet(wb) {
+  var ws = workOrderWorksheet(wb, '工單總覽');
+  if (!ws) return null;
+  if (wb.__bodaOverviewView && wb.__bodaOverviewView.source === ws) return wb.__bodaOverviewView.view;
+  var anchor = workOrderOverviewAnchor(ws);
+  var view = ws;
+  if (anchor) {
+    view = workOrderColumnWindow(ws, anchor.col);
+    view.overviewAnchor = { row: anchor.row, col: anchor.col - Math.max(0, anchor.col - 2) };
+  }
+  try { wb.__bodaOverviewView = { source: ws, view: view }; } catch (_) {}
+  return view;
+}
+/* 能匯入的工單：工單總覽有「【製作內容文案】」標題（三合一工單），或是 MS 自己匯出、帶 _BODA_META 的工單。 */
+function isRecognizedWorkOrderWorkbook(wb) {
+  if (workOrderWorksheet(wb, '_BODA_META')) return true;
+  var ws = workOrderWorksheet(wb, '工單總覽');
+  return !!workOrderOverviewAnchor(ws);
+}
+function assertRecognizedWorkOrder(wb) {
+  if (isRecognizedWorkOrderWorkbook(wb)) return;
+  var err = new Error(WORK_ORDER_UNRECOGNIZED_MESSAGE);
+  err.code = 'BODA_UNRECOGNIZED_WORKORDER';
+  throw err;
+}
+function isUnrecognizedWorkOrderError(err) {
+  return !!(err && err.code === 'BODA_UNRECOGNIZED_WORKORDER');
+}
+/* 操作手冊「首頁 › 上傳工單」那一段（左下角「教學 › 手冊」同一份）。 */
+var WORK_ORDER_MANUAL_URL = 'manual/index.html#home-edit';
+function showUnrecognizedWorkOrderDialog() {
+  if (typeof bodaChoiceDialog !== 'function') {
+    alert(WORK_ORDER_UNRECOGNIZED_MESSAGE);
+    return Promise.resolve(false);
+  }
+  return bodaChoiceDialog({
+    title: '無法辨識工單',
+    body: WORK_ORDER_UNRECOGNIZED_MESSAGE,
+    okText: '查看操作手冊',
+    cancelText: '關閉'
+  }).then(function (openManual) {
+    if (openManual) window.open(WORK_ORDER_MANUAL_URL, '_blank', 'noopener');
+    return openManual;
+  });
+}
+function loadImportWorkbook(arrayBuffer) {
+  if (typeof ExcelJS === 'undefined') return window.BodaDependencies.ensure('excel').then(function () { return loadImportWorkbook(arrayBuffer); });
+  return new ExcelJS.Workbook().xlsx.load(arrayBuffer);
+}
+
 /* 匯入工單的資料與圖片檔名以 Layout_Output 為主。
    舊版 Layout_Template x.x 仍保留向下相容；版本數字可以改、空白／底線也可以不同，
    同時存在 Backup 時一律先用正式頁簽。 */
@@ -12796,7 +12903,7 @@ function workbookLevelIdFromValue(value) {
 /* 工單總覽裡的活動名稱：找「工作項目名稱／活動名稱／活動頁名稱／專案名稱」標籤，取右邊第一個有字的格子。
    範例母版裡這格是 B7 的「XXXXXXXXX」，位置不寫死，照標籤找。 */
 function parseWorkbookActivityName(wb) {
-  var ws = workOrderWorksheet(wb, '工單總覽');
+  var ws = workOrderOverviewSheet(wb);
   if (!ws) return '';
   var maxRow = Math.min(Number(ws.rowCount) || 0, 60);
   var maxCol = Math.min(Number(ws.columnCount) || 0, 20);
@@ -12877,7 +12984,7 @@ function parseWorkbookOverviewLevel(wb) {
     var fromLayout = findWorkbookPackageLevelInSheet(layoutSheets[i], 200, 60);
     if (fromLayout && fromLayout.id) return fromLayout;
   }
-  var ws = workOrderWorksheet(wb, '工單總覽');
+  var ws = workOrderOverviewSheet(wb);
   if (!ws) return null;
   var fromOverview = findWorkbookPackageLevelInSheet(ws, 120, 30);
   if (fromOverview) return fromOverview;
@@ -13012,7 +13119,7 @@ function parseWorkbookOverviewLogoFiles(ws, maxRow, maxCol) {
   return candidates.length ? candidates[0].names.slice(0, 3) : [];
 }
 function parseWorkbookOverviewByLabels(wb) {
-  var ws = workOrderWorksheet(wb, '工單總覽');
+  var ws = workOrderOverviewSheet(wb);
   if (!ws) return null;
   var maxRow = Math.min(Number(ws.rowCount) || 0, 500);
   var maxCol = Math.min(Number(ws.columnCount) || 0, 40);
@@ -13050,16 +13157,12 @@ function parseWorkbookOverviewByLabels(wb) {
   }
 
   var result = { main: '', sub: '', date: '', ar: '', arLogo: '', productFiles: [], logoFiles: [], campaignCardText: '', campaignCardProductFile: '', campaignCardLogoFile: '', campaignCardSection: false, bg: '', bgChecked: null, found: false };
-  var anchorRow = 0, anchorCol = 0;
-  for (var r = 1; r <= maxRow && !anchorRow; r++) {
-    for (var c = 1; c <= maxCol; c++) {
-      var t = norm(text(r, c));
-      if (t.indexOf('製作內容文案') !== -1) { anchorRow = r; anchorCol = c; break; }
-    }
-  }
+  /* 錨點＝「【製作內容文案】」標題格（見 workOrderOverviewAnchor）；上方「…下方「製作內容文案」會自動切換…」的提示文字不算。
+     ws 已是只含錨點欄以右的視窗（workOrderOverviewSheet），左邊的總表讀不到。 */
+  var anchor = ws.overviewAnchor || workOrderOverviewAnchor(ws);
+  var anchorRow = anchor ? anchor.row : 0, anchorCol = anchor ? anchor.col : 0;
   if (anchorRow) {
     /* 標題列（版位｜…｜內容｜…｜CTA｜Check）：決定「內容」欄的範圍。 */
-    /* 錨點可能先對到上方的提示文字（例：J2「…下方「製作內容文案」會自動切換…」），標題列往下多找幾列。 */
     for (var hr = anchorRow + 1; hr <= Math.min(maxRow, anchorRow + 40) && !contentFrom; hr++) {
       var ctaCol = 0, checkCol = 0, contentCol = 0;
       for (var hc = 1; hc <= maxCol; hc++) {
@@ -13267,7 +13370,7 @@ function parseWorkbookOverviewByLabels(wb) {
    只看標籤緊鄰的一格：沒填時不往右找，免得把右邊的「代言人小字」標籤當成檔名。 */
 function parseWorkbookOverviewEndorser(wb) {
   var result = { files: [], note: '', found: false };
-  var ws = workOrderWorksheet(wb, '工單總覽');
+  var ws = workOrderOverviewSheet(wb);
   if (!ws) return result;
   var maxRow = Math.min(Number(ws.rowCount) || 0, 500);
   var maxCol = Math.min(Number(ws.columnCount) || 0, 40);
@@ -13301,7 +13404,7 @@ function parseWorkbookOverviewEndorser(wb) {
 }
 var currentImportOverviewByLabels = null;
 function applyWorkbookOverviewBackground(wb) {
-  var overviewWs = workOrderWorksheet(wb, '工單總覽');
+  var overviewWs = workOrderOverviewSheet(wb);
   var byLabels = parseWorkbookOverviewByLabels(wb);
   currentImportOverviewByLabels = byLabels;
   var workbookBg = byLabels && byLabels.bg ? byLabels.bg : '';
@@ -13400,7 +13503,7 @@ function workbookExposurePlacementRows(rows) {
   });
 }
 function parseWorkbookExposureSpec(wb) {
-  var ws = workOrderWorksheet(wb, '工單總覽');
+  var ws = workOrderOverviewSheet(wb);
   if (!ws) return null;
   function cell(row, col) { return row > 0 ? workbookCellPlainString(ws.getCell(row, col)) : ''; }
   var levelInfo = parseWorkbookOverviewLevel(wb);
@@ -13606,7 +13709,7 @@ window.addEventListener('message', function (e) {
   }
 });
 function syncWorkbookOverviewTextToExposure(wb) {
-  var ws = workOrderWorksheet(wb, '工單總覽');
+  var ws = workOrderOverviewSheet(wb);
   if (!ws) return false;
   if (typeof syncImportedExposureOverviewText !== 'function') return false;
   var byLabels = currentImportOverviewByLabels || parseWorkbookOverviewByLabels(wb);
@@ -13908,8 +14011,10 @@ function parseVisibleWorkOrderLayout(wb) {
 }
 function parseImportXlsx(arrayBuffer, options) {
   options = options || {};
-  if (typeof ExcelJS === 'undefined') return window.BodaDependencies.ensure('excel').then(function () { return parseImportXlsx(arrayBuffer, options); });
-  return new ExcelJS.Workbook().xlsx.load(arrayBuffer).then(function (wb) {
+  var loaded = options.workbook ? Promise.resolve(options.workbook) : loadImportWorkbook(arrayBuffer);
+  return loaded.then(function (wb) {
+    /* 認不出的工單（沒有「【製作內容文案】」、也不是 MS 匯出的）在動到任何狀態前就擋下。 */
+    assertRecognizedWorkOrder(wb);
     if (APP_LOADING.active) appLoadingUpdate(32, null, '正在讀取工單總覽與版位內容…', 40);
     /* 新工單進來就是新的配色情境：上一份暫存檔的文字配色鎖不再適用，回到依背景推薦。 */
     writeSnapshotTextPaletteLock('', null);
@@ -25505,6 +25610,7 @@ function loadDemoImport() {
     if (runId === demoImportRunId) {
       importLog.innerHTML = '<span class="err">demo 工單匯入失敗：' + esc(err.message || err) + '</span>';
       appLoadingFinish('demo 工單匯入失敗');
+      if (isUnrecognizedWorkOrderError(err)) showUnrecognizedWorkOrderDialog();
     }
   }).then(function () {
     if (runId === demoImportRunId) {
@@ -25844,11 +25950,15 @@ function handleImportFile(file) {
   var importLog = document.getElementById('import-log');
   importLog.innerHTML = '讀取中…';
   setUploadStepState('import-drop', 'idle');
-  /* 上一份工單的曝光資源版位清單不再適用（這次是 xlsx 時解析完會重新產生並顯示）。 */
-  currentImportedWorkOrderSpec = null;
-  if (typeof renderUploadExposurePlacementStatus === 'function') renderUploadExposurePlacementStatus(null, null);
+  /* 上一份工單的曝光資源版位清單不再適用（這次是 xlsx 時解析完會重新產生並顯示）。
+     xlsx 要等確認是認得的工單才清，認不出時保留目前的工作。 */
+  function clearPreviousPlacementStatus() {
+    currentImportedWorkOrderSpec = null;
+    if (typeof renderUploadExposurePlacementStatus === 'function') renderUploadExposurePlacementStatus(null, null);
+  }
   appLoadingStart('LOADING · 匯入工單', 5, '正在讀取 ' + (file && file.name ? file.name : '檔案') + '…');
   var name = file.name.toLowerCase();
+  if (name.endsWith('.json')) clearPreviousPlacementStatus();
   /* 大型暫存檔：分段解析，不經過一條巨型字串。 */
   if (name.endsWith('.json') && file.size > IMPORT_JSON_STREAM_THRESHOLD) {
     var totalMb = Math.round(file.size / 1048576);
@@ -25877,9 +25987,14 @@ function handleImportFile(file) {
         applyImportedJsonValue(JSON.parse(reader.result));
       } else {
         /* 同一份工單也交給吸底工具原本的 WorkOrderImporter；如果使用者尚未開啟
-           「吸底」頁簽，先暫存在記憶體，第一次開啟時再自動帶入。 */
-        resetBeforeWorkorderImport().then(function () {
-          return parseImportXlsx(reader.result, { filename: file.name });
+           「吸底」頁簽，先暫存在記憶體，第一次開啟時再自動帶入。
+           先讀檔確認是認得的工單（有「【製作內容文案】」），再重置上一份工單；認不出就跳警示、什麼都不清。 */
+        loadImportWorkbook(reader.result).then(function (wb) {
+          assertRecognizedWorkOrder(wb);
+          clearPreviousPlacementStatus();
+          return resetBeforeWorkorderImport().then(function () {
+            return parseImportXlsx(reader.result, { filename: file.name, workbook: wb });
+          });
         }).then(function (raw) {
           /* 成功與否由 afterImportParsed 顯示（有沒有讀到版位）。 */
           /* 新工單＝新的一輪製作流程：左側各步驟的完成／略過狀態重設。 */
@@ -25891,6 +26006,13 @@ function handleImportFile(file) {
           syncBottomAfterImportAction('import-sync');
           if (typeof window.bodaCheckBottomAfterWorkbookImport === 'function') window.bodaCheckBottomAfterWorkbookImport(raw);
         }).catch(function (err) {
+          if (isUnrecognizedWorkOrderError(err)) {
+            importLog.innerHTML = '<span class="err">' + esc(WORK_ORDER_UNRECOGNIZED_MESSAGE) + '</span>';
+            setUploadStepState('import-drop', 'error', '無法辨識工單');
+            appLoadingFinish('無法辨識工單');
+            showUnrecognizedWorkOrderDialog();
+            return;
+          }
           importLog.innerHTML = '<span class="err">解析失敗：' + esc(err.message) + '</span>';
           setUploadStepState('import-drop', 'error', '解析失敗：' + err.message);
           appLoadingFinish('工單解析失敗');
