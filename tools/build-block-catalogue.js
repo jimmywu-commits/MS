@@ -44,5 +44,13 @@ if (process.argv.includes('--check')) {
 } else {
   fs.writeFileSync(target, result.text);
   fs.writeFileSync(enginePath, engine.replace(/var BN_BLOCKS_RELEASE = '[^']+';/, release));
+  /* index.html 載入 core-engine.js 的 ?v 也要跟著換：core-engine.js 被瀏覽器快取時，
+     裡面記的還是舊的 BN_BLOCKS_RELEASE，會一直載舊的 bundle（版位改了畫面卻沒變）。 */
+  const indexPath = path.join(root, 'index.html');
+  if (fs.existsSync(indexPath)) {
+    const html = fs.readFileSync(indexPath, 'utf8');
+    const nextHtml = html.replace(/(core\/core-engine\.js)(?:\?v=[^"']*)?(["'])/, '$1?v=blocks-' + result.version + '$2');
+    if (nextHtml !== html) fs.writeFileSync(indexPath, nextHtml);
+  }
   console.log('Built ' + result.count + ' blocks / ' + Buffer.byteLength(result.text) + ' bytes / ' + result.version);
 }

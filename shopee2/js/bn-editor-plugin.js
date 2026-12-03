@@ -5057,12 +5057,32 @@
         catch(error){settle({dataUrl:null,error:{code:'IFRAME_ACCESS',message:'無法連接版位，請重新整理後再試。'}});}
       }
 
-      function next(idx){
-        if(idx>=total){
+      /* 逾時自動重試：TP 平台頁面裡截圖比較慢，一次勾很多版位時，排在後面的版位
+         可能碰到截圖逾時。第一輪逾時的版位先不算失敗，全部跑完後再單獨重截一次；
+         第二次仍失敗才列入「失敗已跳過」。圖片讀不到等非逾時錯誤重試也沒用，照舊直接算失敗。 */
+      var captureOrder=iframes.map(function(_,i){return i;});
+      var retryQueue=[], retryPass=false;
+      function isRetryableCaptureError(res){
+        var code=String(res&&res.error&&res.error.code||'');
+        return /TIMEOUT$/.test(code);
+      }
+      function next(pos){
+        if(pos>=captureOrder.length){
+          if(!retryPass && retryQueue.length){
+            retryPass=true;
+            captureOrder=retryQueue.slice();
+            retryQueue=[];
+            window._bnLastDownloadReport.retried=captureOrder.length;
+            setProgress('打包中 '+done+' / '+total+'（逾時的 '+captureOrder.length+' 個版位重新截圖中）');
+            /* 稍等一下，讓前一輪截圖釋放記憶體 */
+            setTimeout(function(){ next(0); },800);
+            return;
+          }
           makeZip();
           return;
         }
 
+        var idx=captureOrder[pos];
         var iframe=iframes[idx];
         var blockEl=iframe.closest('.preview-block');
         var baseName=safeName(blockEl ? ((blockEl.querySelector('.pname')||{}).textContent||'layout') : 'layout');
@@ -5085,6 +5105,13 @@
                 }else{
                   files.push({name:outName, dataUrl:outUrl});
                 }
+              }else if(!retryPass && total>1 && isRetryableCaptureError(res)){
+                /* 第一輪逾時：先排進重試，不計入完成數與失敗數 */
+                done--;
+                retryQueue.push(idx);
+                setProgress('打包中 '+done+' / '+total+'（'+baseName+' 截圖逾時，稍後自動重試）');
+                setTimeout(function(){ next(pos+1); },250);
+                return;
               }else{
                 fail++;
                 failedNames.push(baseName);
@@ -5099,7 +5126,7 @@
               }
 
               /* 稍微讓瀏覽器釋放資源，避免連續截圖卡住 */
-              setTimeout(function(){ next(idx+1); },250);
+              setTimeout(function(){ next(pos+1); },250);
             }
 
             if(dataUrl){

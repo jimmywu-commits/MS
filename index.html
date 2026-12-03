@@ -1116,6 +1116,11 @@ html,body{height:100%;background:var(--bg);color:var(--ink);
   transform:translateY(var(--bn-cta-triangle-shift,0px));pointer-events:none;}
 /* 曝品範圍的淡色操作底框只供編輯定位，輸出成品時不納入圖片。 */
 .bn-export-capture [data-bn-range-placeholder]{opacity:0 !important;background:transparent !important;}
+/* 下面這些也只是畫布上的編輯提示，下載截圖不能帶進去：
+   缺 ICON 的藍色虛線框、超過字數的紅框、任何選取／編輯外框線。 */
+.bn-export-capture .import-icon-empty-slot{outline:none !important;background:transparent !important;}
+.bn-export-capture .bn-text-over-limit{box-shadow:none !important;background-color:transparent !important;}
+.bn-export-capture [contenteditable]{outline:none !important;}
 
 /* 全站統一顏色區（在圖片素材下面）：改一個顏色，畫布上所有版位一起變 */
 #import-color-section{margin:0 16px 14px;padding-bottom:14px;border-bottom:1px solid var(--border);}
@@ -1437,7 +1442,7 @@ body.tutorial-msbn #canvas-area{min-height:100vh;overflow:visible;}
 .msbn-row.sub-row .sub-slot .rm:hover{background:var(--danger);}
 .msbn-row.sub-row > .mtag{left:6px;top:auto;bottom:6px;}
 
-/* 副區與第一顆 MSBN 之間固定夾的一張圖（img/three.jpg），下載範例圖時也會一起輸出 */
+/* 副區與第一顆 MSBN 之間固定夾的一張圖（img/三大保障_2025_APP_2_0.jpg），下載範例圖時也會一起輸出 */
 #mid-banner{display:block;width:1200px;height:auto;margin:0;}
 #zoom-wrap,#import-zoom-wrap{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2);font-weight:700;}
 #zoom-wrap select,#import-zoom-wrap select{height:34px;padding:0 8px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);
@@ -8023,8 +8028,8 @@ body.tutorial-msbn #canvas-area{min-height:100vh;overflow:visible;}
 <!-- 試算表、截圖、ZIP 與輸出字型依功能首次使用時才載入。 -->
 <script src="JS/dependency-loader.js?v=20261113-newboda1"></script>
 <script src="JS/render-config.js"></script>
-<script src="core/core-engine.js?v=20261130-v5"></script>
-<script src="core/schema-renderer.js?v=20261201-empty-text"></script>
+<script src="core/core-engine.js?v=blocks-9ff8797e3e9c7412"></script>
+<script src="core/schema-renderer.js?v=20261203-capture-clean"></script>
 <script src="shadow-module/shadow-plugin.js?v=20261019-shadow3"></script>
 <script src="JS/image-layout.js?v=20261118-fill7"></script>
 <script src="JS/editor-plugin.js?v=20261118-cutout2"></script>
@@ -18914,17 +18919,17 @@ function resizeImportPreviewToFit() {
 }
 
 /* ════════════════════════════════════════
-   副區那一排與 MSBN 之間固定夾的一張圖（img/three.jpg）
+   副區那一排與 MSBN 之間固定夾的一張圖（img/三大保障_2025_APP_2_0.jpg）
    ────────────────────────────────────────
    跟工單生成器的畫布一樣，接在副區那一排的下面；下載成品 PNG 時也會一起輸出
    （它就在預覽的那一塊裡面，截圖自然含進去）。
    只有「最上面那一段是副區」時才會插，整份只有 MSBN 的工單不會多一張。
 ════════════════════════════════════════ */
-var IMPORT_MID_BANNER_RATIO_DEFAULT = 180 / 1200; /* img/three.jpg 原始尺寸 1200×180 */
+var IMPORT_MID_BANNER_RATIO_DEFAULT = 180 / 1200; /* img/三大保障_2025_APP_2_0.jpg 原始尺寸 1200×180 */
 var importMidBannerRatio = IMPORT_MID_BANNER_RATIO_DEFAULT;
 var importMidBannerAvailable = true; /* 檔案不在就不插這一張，版面不會多一塊空白 */
 function importMidBannerSrc() {
-  return (typeof MID_BANNER_SRC === 'string' && MID_BANNER_SRC) ? MID_BANNER_SRC : 'img/three.jpg';
+  return (typeof MID_BANNER_SRC === 'string' && MID_BANNER_SRC) ? MID_BANNER_SRC : 'img/三大保障_2025_APP_2_0.jpg';
 }
 /* 開頁時量一次真實比例（換圖之後不用改程式）；跟預設不一樣才重畫，避免多餘的閃動 */
 function probeImportMidBanner() {
@@ -22316,7 +22321,7 @@ function renderImportColumns(columns, skipPreviewRerender) {
   });
   var totalWidth = rowSizes.reduce(function (a, r) { return Math.max(a, r.w); }, 0);
 
-  /* 最上面那一段是副區、而且下面還有東西 → 中間夾一張 img/three.jpg */
+  /* 最上面那一段是副區、而且下面還有東西 → 中間夾一張 img/三大保障_2025_APP_2_0.jpg */
   var firstIsSubarea = bands.length > 0 && columns[bands[0].items[0]] &&
     String(columns[bands[0].items[0]].blockId).indexOf('subarea_') === 0;
   var bannerH = (firstIsSubarea && bands.length > 1 && importMidBannerAvailable && totalWidth)
@@ -24542,8 +24547,8 @@ function bindCanvasEditable(mountEl, col, idx, ctxName) {
             return;
           }
         }
-        /* 維修頁的 MSBN 圓標仍使用原本的空白提示。 */
-        if (/^msbn/i.test(String(col.blockId || '')) && el.closest('[data-theme-color-role="badgeText"]')) {
+        /* 維修頁的 MSBN／副區圓標仍使用原本的空白提示；文字刪光或補回時重畫，圓標底色才會跟著消失／出現。 */
+        if (/^(?:msbn|subarea)/i.test(String(col.blockId || '')) && el.closest('[data-theme-color-role="badgeText"]')) {
           var badgeEmpty = String(col.data[key] == null ? '' : col.data[key]).trim() === '';
           if (!emptyFieldLayer && badgeEmpty !== el.hasAttribute('data-bn-badge-plus')) { rerenderCanvasMount(ctxName, idx); return; }
         }
@@ -26087,30 +26092,41 @@ function downloadImportImage(options) {
   var ready = options.includeBottom === false ? Promise.resolve() : ensureImportBottomReadyForExport();
   return ready.then(function () { return downloadImportImageNow(options); });
 }
-/* 三大保證圖：每次下載活動頁圖片都附上 img/three.jpg（檔名「三大保證.jpg」）。
-   讀不到時不擋其他圖片輸出。 */
+/* 三大保障圖：每次下載活動頁圖片都附上 APP 版與 PC 版兩張（檔名維持原檔名）。
+   2026-12-01：原本只附 img/three.jpg（檔名「三大保證.jpg」），改為 2025 新版兩張。
+   TP 的 fetch 只能用寫死的相對路徑，所以兩張各寫一個 fetch。讀不到的那張不附上，不擋其他圖片輸出。 */
 var importThreeGuaranteePromise = null;
+function importThreeGuaranteeBlobToDataUrl(res) {
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.blob().then(function (blob) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(reader.result); };
+      reader.onerror = function () { reject(reader.error || new Error('讀取失敗')); };
+      reader.readAsDataURL(blob);
+    });
+  });
+}
 function importThreeGuaranteeFile() {
   if (!importThreeGuaranteePromise) {
-    importThreeGuaranteePromise = fetch('img/three.jpg', { cache: 'no-cache' }).then(function (res) {
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      return res.blob();
-    }).then(function (blob) {
-      return new Promise(function (resolve, reject) {
-        var reader = new FileReader();
-        reader.onload = function () { resolve(reader.result); };
-        reader.onerror = function () { reject(reader.error || new Error('讀取失敗')); };
-        reader.readAsDataURL(blob);
+    function readOne(promise, filename) {
+      return promise.then(importThreeGuaranteeBlobToDataUrl).then(function (dataUrl) {
+        return dataUrl ? { filename: filename, dataUrl: dataUrl, kind: 'static' } : null;
+      }).catch(function (err) {
+        console.warn('[BODA] 三大保障圖讀取失敗，這次下載不附上：' + filename, err);
+        return null;
       });
-    }).catch(function (err) {
-      importThreeGuaranteePromise = null;
-      console.warn('[BODA] 三大保證圖讀取失敗，這次下載不附上：', err);
-      return '';
+    }
+    importThreeGuaranteePromise = Promise.all([
+      readOne(fetch('img/三大保障_2025_APP_2_0.jpg', { cache: 'no-cache' }), '三大保障_2025_APP_2_0.jpg'),
+      readOne(fetch('img/三大保障_2025_PC_2_0.jpg', { cache: 'no-cache' }), '三大保障_2025_PC_2_0.jpg')
+    ]).then(function (files) {
+      var ok = files.filter(Boolean);
+      if (ok.length < files.length) importThreeGuaranteePromise = null; /* 有讀失敗的下次再試 */
+      return ok;
     });
   }
-  return importThreeGuaranteePromise.then(function (dataUrl) {
-    return dataUrl ? { filename: '三大保證.jpg', dataUrl: dataUrl, kind: 'static' } : null;
-  });
+  return importThreeGuaranteePromise;
 }
 function downloadImportImageNow(options) {
   options = options || {};
@@ -26189,8 +26205,8 @@ function downloadImportImageNow(options) {
         return importThreeGuaranteeFile().then(function (threeGuarantee) {
         var files = [{ filename: '版位成品.png', dataUrl: dataUrl, kind: 'canvas' }]
           .concat(result.files || []);
-        /* 三大保證圖（img/three.jpg）固定一起放進活動頁資料夾。 */
-        if (threeGuarantee) files.push(threeGuarantee);
+        /* 三大保障圖 APP／PC 兩張固定一起放進活動頁資料夾。 */
+        if (threeGuarantee && threeGuarantee.length) files = files.concat(threeGuarantee);
         appLoadingUpdate(86, 'LOADING · 輸出圖片', '合成圖與獨立版位圖片已產生…');
         if (!options.collectOnly) {
           files.forEach(function (file, index) {
@@ -29214,7 +29230,7 @@ function removeMsbnSubSlot(rowIdx, slotIdx) {
 }
 
 /* 副區那一排與 MSBN 之間固定夾的一張圖，下載範例圖時也會一起接進去 */
-var MID_BANNER_SRC = 'img/three.jpg';
+var MID_BANNER_SRC = 'img/三大保障_2025_APP_2_0.jpg';
 function appendMidBanner(stage) {
   var img = document.createElement('img');
   img.id = 'mid-banner';
@@ -31622,7 +31638,7 @@ document.getElementById('imp-field-img-input').addEventListener('change', functi
 })();
 renderImageGallery();
 bindMaintControls();
-probeImportMidBanner(); /* 量一次 img/three.jpg 的比例（副區與 MSBN 之間那張固定圖） */
+probeImportMidBanner(); /* 量一次 img/三大保障_2025_APP_2_0.jpg 的比例（副區與 MSBN 之間那張固定圖） */
 bindImportScrollSync();  /* 中間畫布主控；右側工具列只單向跟隨 */
 
 /* 除錯用：不透過任何試算表/JSON，直接把目前所有已註冊的版位都畫出來，

@@ -340,7 +340,8 @@
     var showText = w >= 96 && h >= 56;
     var showName = pending && w >= 130 && h >= 78;
     var iconSize = Math.max(12, Math.min(26, Math.round(Math.min(w, h) * 0.28)));
-    var html = '<div style="width:100%;height:100%;display:flex;flex-direction:column;' +
+    /* data-bn-edit-only：佔位卡只是編輯提示，下載截圖（.bn-export-capture）時整張隱藏 */
+    var html = '<div data-bn-edit-only="1" style="width:100%;height:100%;display:flex;flex-direction:column;' +
       'align-items:center;justify-content:center;gap:3px;box-sizing:border-box;padding:4px;' +
       'border:1px dashed rgba(31,43,41,.18);border-radius:8px;background:rgba(255,255,255,.34);' +
       'color:rgba(31,43,41,.42);font-family:\'PingFang TC\',\'Microsoft JhengHei\',\'Segoe UI\',Arial,sans-serif;' +
@@ -910,9 +911,10 @@
   }
 
   /* 2026-11-14：MSBN 圓標文字刪光時，圓標底色一起隱藏，文字位置改顯示「＋」可再點回來打字。
+     2026-12-03：副區（subarea_*）的圓標比照辦理。
      找出某個圓標底色層對應的圓標文字層（同 badgeColorN／badgeN 編號；只有一組時直接配對；否則取最近的）。 */
-  function isMsbnSchema(opts) {
-    return /^msbn/i.test(String(opts && opts._schemaId || ''));
+  function isBadgeAutoHideSchema(opts) {
+    return /^(?:msbn|subarea)/i.test(String(opts && opts._schemaId || ''));
   }
   function badgeTextLayerForBg(bgLayer, opts) {
     var layers = (opts && opts._schemaLayers) || [];
@@ -1410,8 +1412,8 @@
       }
     }
 
-    /* MSBN 圓標：文字刪光 → 不畫圓標底色（編輯畫面與下載成品都一樣） */
-    if (isMsbnSchema(opts) && layer.type !== 'text' &&
+    /* MSBN／副區圓標：文字刪光 → 不畫圓標底色（編輯畫面與下載成品都一樣） */
+    if (isBadgeAutoHideSchema(opts) && layer.type !== 'text' &&
         themeRoleOf(layer, opts && opts._schemaId) === 'badgeBg' &&
         badgeTextIsCleared(badgeTextLayerForBg(layer, opts), data, fieldPrefix)) return '';
 
@@ -1999,8 +2001,8 @@
             'pointer-events:auto'
           ]
       };
-      /* MSBN 圓標文字刪光：內層顯示「＋」（CSS :empty::before），點下去就能重新打字 */
-      if (!emptyFieldButtons && isMsbnSchema(opts) && directColorRole === 'badgeText' && badgeTextIsCleared(layer, data, fieldPrefix)) {
+      /* MSBN／副區圓標文字刪光：內層顯示「＋」（CSS :empty::before），點下去就能重新打字 */
+      if (!emptyFieldButtons && isBadgeAutoHideSchema(opts) && directColorRole === 'badgeText' && badgeTextIsCleared(layer, data, fieldPrefix)) {
         editableTextInner.attrs += ' data-bn-badge-plus="1" title="點擊輸入圓標文字"';
       }
       /* 外層不接收滑鼠，避免點擊空白處時把焦點落在不可編輯的容器上；

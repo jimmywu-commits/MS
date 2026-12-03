@@ -2435,6 +2435,11 @@
         if(!_cv)throw bnCaptureError('NO_CANVAS','找不到版位畫布。','prepare');
         captureStyles=[_cv].concat(Array.prototype.slice.call(_cv.querySelectorAll('*'))).map(function(el){return {el:el,style:el.getAttribute('style'),cls:el.getAttribute('class')};});
         document.querySelectorAll('.bn-content-warning-tip').forEach(function(el){if(!_cv.contains(el))captureStyles.push({el:el,style:el.getAttribute('style'),cls:el.getAttribute('class')});});
+        /* 外框線（outline）在版位裡只用在編輯提示：選取／拖曳中的商品、LOGO、人物、代言人框，
+           代言人小字的虛線框、文字編輯框、超字紅框、拖放區提示。截圖時一律拿掉，截完由 captureStyles 還原。 */
+        [_cv].concat(Array.prototype.slice.call(_cv.querySelectorAll('*'))).forEach(function(el){
+          try{el.style.setProperty('outline','none','important');}catch(_){}
+        });
         try{
       /* 保險：截圖前先拿掉超字紅框，避免紅框被畫進圖裡 */
       _overEls = [];
@@ -4731,7 +4736,8 @@
     function end(){
       if(!drag) return;
       var changed = drag.changed; drag = null;
-      el.style.outlineColor = '';
+      /* 回到透明：清成 '' 的話 outline-color 會退回文字色，拖過一次後虛線框就一直看得到（下載也會帶進去） */
+      el.style.outlineColor = 'transparent';
       if(changed){ endorserMarkManual(); markEndorserNoteManual(el); postEndorserNoteLayout(el); refreshEndorserNoteColor(); }
     }
     el.addEventListener('pointerup', end);
@@ -5608,7 +5614,7 @@
         if(context.done)throw bnCaptureError('CANCELLED','截圖已結束。','render');
         return bnWithHighQualitySmoothing(function(){return window.htmlToImage.toCanvas(cv,options(layer));});
       });
-      return bnCaptureWait(job,layer==='main'?15000:7000,bnCaptureError('RENDER_TIMEOUT','截圖引擎處理逾時，請稍後再試。','render-'+layer),context).then(function(rendered){
+      return bnCaptureWait(job,layer==='main'?30000:7000,bnCaptureError('RENDER_TIMEOUT','截圖引擎處理逾時，請稍後再試。','render-'+layer),context).then(function(rendered){
         if(context.done)throw bnCaptureError('CANCELLED','截圖已結束。','render');
         var out=document.createElement('canvas');out.width=W;out.height=H;
         var ctx=out.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
