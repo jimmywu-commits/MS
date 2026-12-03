@@ -643,8 +643,11 @@
     const messages = [];
     let changed = false;
     let blocked = false;
+    /* keepSymbols：只做禁用語與數字（$／千分位）規則，不過濾標點、不套純符號規則。
+       MS 主頁的活動頁資源（警語、促銷文字…）需要保留標點，由它傳入。 */
+    const keepSymbols = !!(options && options.keepSymbols);
 
-    const sanitizedBeforeRules = sanitizeAllowedCharacters(out, role);
+    const sanitizedBeforeRules = keepSymbols ? out : sanitizeAllowedCharacters(out, role);
     if (sanitizedBeforeRules !== out) {
       out = sanitizedBeforeRules;
       changed = true;
@@ -663,7 +666,7 @@
       if (options && options.numeralExempt && isChineseNumeralRule(rule)) return;
       /* 品牌名不限特殊符號：banwords.rules.json 裡純符號的規則（! ? . " =+ ~）不套用，
          含文字的一般禁用語照常檢查。 */
-      if (role === '品牌名' && !/[\p{Script=Han}\p{L}\p{N}]/u.test(String(rule.keyword))) return;
+      if ((role === '品牌名' || keepSymbols) && !/[\p{Script=Han}\p{L}\p{N}]/u.test(String(rule.keyword))) return;
 
       const protectedResult = protectExcludedSegments(out, rule.exclude);
       let workingText = protectedResult.text;
@@ -709,14 +712,14 @@
       changed = true;
     }
 
-    const sanitizedAfterRules = sanitizeAllowedCharacters(out, role);
+    const sanitizedAfterRules = keepSymbols ? out : sanitizeAllowedCharacters(out, role);
     if (sanitizedAfterRules !== out) {
       out = sanitizedAfterRules;
       changed = true;
     }
 
     // - 左右補空格：清掉 - 周圍任意空白後補成 ' - '（不含字串開頭的負號）
-    if (role !== '品牌名') out = out.replace(/(?<=.)[ \t]*-[ \t]*(?=\S)/g, ' - ');
+    if (role !== '品牌名' && !keepSymbols) out = out.replace(/(?<=.)[ \t]*-[ \t]*(?=\S)/g, ' - ');
 
     out = out.replace(/\s{2,}/g, ' ').trim();
 
@@ -798,6 +801,9 @@
 
   function installLiveInputGuards(){
     if (!global.document || !document.querySelectorAll) return;
+    /* MS 主頁的活動頁資源有自己的畫布編輯規則（兩排可 Enter 斷行、保留標點），
+       只借用 transformText，不讓引擎自動接管頁面上的 contenteditable。 */
+    if (global.BN_BANWORD_NO_LIVE_GUARDS) return;
 
     document.querySelectorAll('[contenteditable="true"]').forEach(function(el){
       if (el.dataset.banwordLiveGuardBound === '1') return;

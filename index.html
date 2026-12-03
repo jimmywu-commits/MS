@@ -8034,6 +8034,9 @@ body.tutorial-msbn #canvas-area{min-height:100vh;overflow:visible;}
 <script src="JS/image-layout.js?v=20261118-fill7"></script>
 <script src="JS/editor-plugin.js?v=20261118-cutout2"></script>
 <script src="jbp/js/logo-editor-plugin.js"></script>
+<!-- 活動頁資源的禁用語／$ 千分位規則：沿用曝光資源同一支引擎與 banwords.rules.json -->
+<script>window.BN_BANWORD_NO_LIVE_GUARDS = true;</script>
+<script src="shopee2/js/banwords-engine-hbn.js?v=20261203-ms-text-rules"></script>
 
 <script>
 /* ════════════════════════════════════════
@@ -17431,6 +17434,7 @@ function buildImportStateSavePayload() {
         dynamicRowRows: Array.isArray(c._dynamicRowRows) ? c._dynamicRowRows.slice() : null,
         imageOrder: Array.isArray(c._imageOrder) ? c._imageOrder.slice() : [],
         imageOrderCustom: !!c._imageOrderCustom,
+        textExempt: cloneImportTextExempt(c._textExempt),
         imagePartLayerOrder: cloneImportImagePartLayerOrder(c._imagePartLayerOrder)
       };
     })
@@ -17533,6 +17537,7 @@ function applyImportState(state) {
       _dynamicRowRows: Array.isArray(c.dynamicRowRows) ? c.dynamicRowRows.slice() : undefined,
       _imageOrder: Array.isArray(c.imageOrder) ? c.imageOrder.slice() : [],
       _imageOrderCustom: !!c.imageOrderCustom,
+      _textExempt: cloneImportTextExempt(c.textExempt),
       _imagePartLayerOrder: cloneImportImagePartLayerOrder(c.imagePartLayerOrder || c._imagePartLayerOrder)
     };
   });
@@ -24312,11 +24317,304 @@ function rerenderDynamicCanvasRow(col, idx, ctxName, key) {
   } catch (e) {}
 }
 
+/* ── 活動頁資源：禁用語＋自動加 $／千分位（同曝光資源 shopee2 的 banwords-engine） ──
+   2026-12-03：比照曝光資源，活動頁畫布文字編輯完（失焦）與匯入工單時套用禁用語規則，
+   促銷文字／圓標等金額欄位自動補 $ 與千分位。標點一律保留（keepSymbols），換行逐排處理。
+   在畫布上選取文字按右鍵，可「暫時不加$和千分位符號」「不強制變阿拉伯數字」，
+   豁免記在 col._textExempt，跟著本機暫存與暫存檔一起存。 */
+var IMPORT_TEXT_RULES = { status: 'idle', waiters: [] };
+function ensureImportTextRules(callback) {
+  if (typeof callback === 'function') {
+    if (IMPORT_TEXT_RULES.status === 'ready' || IMPORT_TEXT_RULES.status === 'failed') {
+      callback(IMPORT_TEXT_RULES.status === 'ready');
+      return;
+    }
+    IMPORT_TEXT_RULES.waiters.push(callback);
+  }
+  if (IMPORT_TEXT_RULES.status === 'loading') return;
+  if (!window.banwordEngine || typeof window.banwordEngine.setRules !== 'function') {
+    IMPORT_TEXT_RULES.status = 'failed';
+  } else {
+    IMPORT_TEXT_RULES.status = 'loading';
+    fetch('shopee2/banwords.rules.json?v=20261203-ms-text-rules')
+      .then(function (response) {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return response.json();
+      })
+      .then(function (rules) {
+        if (!Array.isArray(rules)) throw new Error('banwords.rules.json 格式錯誤');
+        window.banwordEngine.setRules(rules);
+        IMPORT_TEXT_RULES.status = 'ready';
+      })
+      .catch(function (err) {
+        IMPORT_TEXT_RULES.status = 'failed';
+        console.warn('[BODA] 活動頁禁用語規則載入失敗：', err && err.message || err);
+      })
+      .then(flushImportTextRuleWaiters);
+    return;
+  }
+  flushImportTextRuleWaiters();
+}
+function flushImportTextRuleWaiters() {
+  var ready = IMPORT_TEXT_RULES.status === 'ready';
+  IMPORT_TEXT_RULES.waiters.splice(0).forEach(function (cb) { try { cb(ready); } catch (e) {} });
+}
+/* 欄位 → 規則：null＝不套；numeric＝是否自動補 $／千分位。
+   品名（型號、容量）、警語（限量／次數）、CTA、代言人／簽名小字的數字多半不是金額，只套禁用語。 */
+function importTextRuleField(col, key) {
+  var base = String(key || '').replace(/\d+$/, '');
+  if (!base || !col) return null;
+  var role = /(date|time|period)/i.test(base) ? 'date' : '';
+  var numeric = /^(promo|badge|copy|content|itemText)$/i.test(base);
+  return { role: role, numeric: numeric };
+}
+function cloneImportTextExempt(source) {
+  var out = {};
+  if (!source || typeof source !== 'object') return out;
+  Object.keys(source).forEach(function (key) {
+    var item = source[key] || {};
+    var dollar = [];
+    (Array.isArray(item.dollar) ? item.dollar : []).forEach(function (value) {
+      var digits = String(value == null ? '' : value).replace(/[$,]/g, '').trim();
+      if (/^\d+$/.test(digits) && dollar.indexOf(digits) === -1) dollar.push(digits);
+    });
+    var numeral = !!item.numeral;
+    if (dollar.length || numeral) out[String(key)] = { dollar: dollar, numeral: numeral };
+  });
+  return out;
+}
+function importTextExemptOf(col, key) {
+  var map = col && col._textExempt;
+  var item = map && map[String(key)];
+  return { dollar: item && Array.isArray(item.dollar) ? item.dollar.slice() : [], numeral: !!(item && item.numeral) };
+}
+function setImportTextExempt(col, key, next) {
+  if (!col) return;
+  var map = col._textExempt = cloneImportTextExempt(col._textExempt);
+  var merged = importTextExemptOf(col, key);
+  if (next && Array.isArray(next.dollar)) merged.dollar = next.dollar;
+  if (next && typeof next.numeral === 'boolean') merged.numeral = next.numeral;
+  map[String(key)] = merged;
+  col._textExempt = cloneImportTextExempt(map);
+}
+/* 回傳 { text, messages, blocked }；規則還沒載入或欄位不套用時原樣回傳。 */
+function importTextRulesTransform(col, key, text) {
+  var source = String(text == null ? '' : text);
+  var out = { text: source, messages: [], blocked: false };
+  var field = importTextRuleField(col, key);
+  var engine = window.banwordEngine;
+  if (!field || !source.trim() || IMPORT_TEXT_RULES.status !== 'ready' || !engine || typeof engine.transformText !== 'function') return out;
+  var exempt = importTextExemptOf(col, key);
+  /* 品名這類只套禁用語的欄位借用「品牌名」角色：引擎對它不補 $、不補千分位。 */
+  var role = field.numeric ? field.role : (field.role === 'date' ? 'date' : '品牌名');
+  var lines = source.split('\n').map(function (line) {
+    if (!line.trim()) return line;
+    var result = engine.transformText(line, role, { dollarExempt: exempt.dollar, numeralExempt: exempt.numeral, keepSymbols: true });
+    if (result.blocked) out.blocked = true;
+    (result.messages || []).forEach(function (message) {
+      if (message && out.messages.indexOf(message) === -1) out.messages.push(message);
+    });
+    /* 引擎會去頭尾空白；原本排首排尾的空白（手動排版）保留 */
+    var lead = (/^\s*/.exec(line) || [''])[0];
+    var trail = (/\s*$/.exec(line) || [''])[0];
+    return result.text ? lead + result.text + trail : result.text;
+  });
+  out.text = lines.join('\n');
+  return out;
+}
+/* 匯入工單後整批套一次；回傳改了幾個欄位與提示訊息。 */
+function applyImportTextRulesToColumns(columns) {
+  var result = { changed: 0, messages: [] };
+  (Array.isArray(columns) ? columns : []).forEach(function (col) {
+    if (!col || !col.data) return;
+    var def = BNCore.getBlock(col.blockId);
+    var keys = {};
+    ((def && def.layers) || []).forEach(function (layer) {
+      if (layer && layer.type === 'text' && layer.field) keys[layer.field] = true;
+    });
+    Object.keys(keys).forEach(function (key) {
+      var before = col.data[key];
+      if (before == null || String(before) === '') return;
+      var transformed = importTextRulesTransform(col, key, before);
+      if (transformed.text !== String(before)) {
+        col.data[key] = transformed.text;
+        result.changed++;
+      }
+      transformed.messages.forEach(function (message) {
+        if (result.messages.indexOf(message) === -1) result.messages.push(message);
+      });
+    });
+  });
+  return result;
+}
+function runImportTextRulesAfterImport(columns) {
+  ensureImportTextRules(function (ready) {
+    if (!ready || currentImportColumns !== columns) return;
+    var result = applyImportTextRulesToColumns(columns);
+    if (result.changed) {
+      renderImportColumns(columns);
+      queueImportStateSave();
+    }
+    if (result.changed || result.messages.length) {
+      showImportTextRuleToast(result.messages.length
+        ? result.messages
+        : ['已依禁用語規則整理工單文字（金額補上 $ 與千分位）']);
+    }
+  });
+}
+var importTextRuleToastTimer = null;
+function showImportTextRuleToast(messages) {
+  var list = (Array.isArray(messages) ? messages : [messages]).filter(Boolean);
+  if (!list.length) return;
+  var toast = document.getElementById('bn-text-rule-toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'bn-text-rule-toast';
+    toast.setAttribute('role', 'status');
+    toast.style.cssText = 'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:100000;' +
+      'max-width:min(560px,calc(100vw - 32px));padding:10px 16px;border-radius:10px;background:#c2410c;color:#fff;' +
+      'font-size:13px;line-height:1.6;box-shadow:0 8px 24px rgba(0,0,0,.25);white-space:pre-line;pointer-events:none;';
+    document.body.appendChild(toast);
+  }
+  toast.textContent = list.join('\n');
+  toast.style.display = 'block';
+  clearTimeout(importTextRuleToastTimer);
+  importTextRuleToastTimer = setTimeout(function () { toast.style.display = 'none'; }, 4500);
+}
+var IMPORT_CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+function importDigitsToCn(text) {
+  return String(text || '').replace(/\$/g, '').replace(/(\d),(?=\d{3}(?!\d))/g, '$1')
+    .replace(/[0-9]/g, function (d) { return IMPORT_CN_DIGITS[Number(d)]; });
+}
+function importCnToDigits(text) {
+  return String(text || '').replace(/[零一二三四五六七八九]/g, function (c) { return String(IMPORT_CN_DIGITS.indexOf(c)); });
+}
+function importFormatDollarDigits(digits) {
+  var clean = String(digits || '').replace(/^0+(?=\d)/, '') || '0';
+  return '$' + (clean.length >= 4 ? clean.replace(/\B(?=(\d{3})+(?!\d))/g, ',') : clean);
+}
+/* 畫布文字右鍵選單（同曝光資源）：選取文字後按右鍵才出現；沒選字就維持瀏覽器原本的選單。 */
+function showImportTextRuleMenu(event, el, col, key) {
+  var field = importTextRuleField(col, key);
+  if (!field) return;
+  var selection = window.getSelection && window.getSelection();
+  if (!selection || !selection.rangeCount || selection.isCollapsed) return;
+  var range = selection.getRangeAt(0);
+  if (!el.contains(range.startContainer) || !el.contains(range.endContainer)) return;
+  var selectedText = String(selection.toString() || '');
+  if (!selectedText.trim()) return;
+  var savedRange = range.cloneRange();
+  var exempt = importTextExemptOf(col, key);
+  var cleanSelected = selectedText.replace(/[$,\s]/g, '');
+  var isPureNumber = /^\d+$/.test(cleanSelected);
+  var hasDigits = /\d/.test(selectedText);
+  var items = [];
+  function replaceSelection(text) {
+    el.focus();
+    var live = window.getSelection();
+    live.removeAllRanges();
+    live.addRange(savedRange);
+    var ok = false;
+    try { ok = document.execCommand('insertText', false, text); } catch (e) {}
+    if (!ok) {
+      savedRange.deleteContents();
+      savedRange.insertNode(document.createTextNode(text));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
+  function done() {
+    queueImportStateSave();
+    showImportTextRuleToast(['已更新這一欄的數字格式；之後編輯也會沿用']);
+  }
+  if (field.numeric && hasDigits) {
+    if (isPureNumber) {
+      var already = exempt.dollar.indexOf(cleanSelected) !== -1 || selectedText.indexOf('$') === -1;
+      if (already) {
+        items.push(['✓ 恢復加$和千分位符號', function () {
+          setImportTextExempt(col, key, { dollar: exempt.dollar.filter(function (n) { return n !== cleanSelected; }) });
+          replaceSelection(importFormatDollarDigits(cleanSelected));
+          done();
+        }]);
+      } else {
+        items.push(['暫時不加$和千分位符號', function () {
+          setImportTextExempt(col, key, { dollar: exempt.dollar.concat([cleanSelected]) });
+          replaceSelection(cleanSelected);
+          done();
+        }]);
+      }
+    } else if (exempt.dollar.length) {
+      items.push(['✓ 恢復加$和千分位符號', function () {
+        setImportTextExempt(col, key, { dollar: [] });
+        done();
+      }]);
+    } else {
+      items.push(['暫時不加$和千分位符號', function () {
+        var nums = (selectedText.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').match(/\d+/g) || []);
+        setImportTextExempt(col, key, { dollar: exempt.dollar.concat(nums) });
+        replaceSelection(selectedText.replace(/\$/g, '').replace(/(\d),(?=\d{3}(?!\d))/g, '$1'));
+        done();
+      }]);
+    }
+  }
+  if (exempt.numeral) {
+    items.push(['✓ 恢復強制變阿拉伯數字', function () {
+      setImportTextExempt(col, key, { numeral: false });
+      if (/[零一二三四五六七八九]/.test(selectedText)) replaceSelection(importCnToDigits(selectedText));
+      done();
+    }]);
+  } else {
+    items.push(['不強制變阿拉伯數字', function () {
+      setImportTextExempt(col, key, { numeral: true });
+      if (hasDigits) replaceSelection(importDigitsToCn(selectedText));
+      done();
+    }]);
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  var old = document.getElementById('bn-text-rule-menu');
+  if (old) old.remove();
+  var menu = document.createElement('div');
+  menu.id = 'bn-text-rule-menu';
+  menu.style.cssText = 'position:fixed;z-index:100001;background:#1a1d2a;border:1px solid #2e3347;border-radius:10px;' +
+    'padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.45);min-width:220px;font-size:13px;';
+  function close() {
+    if (menu.parentNode) menu.parentNode.removeChild(menu);
+    document.removeEventListener('mousedown', outside, true);
+  }
+  function outside(ev) { if (!menu.contains(ev.target)) close(); }
+  items.forEach(function (item) {
+    var btn = document.createElement('div');
+    btn.textContent = item[0];
+    btn.style.cssText = 'padding:8px 14px;border-radius:7px;cursor:pointer;color:#dde3f0;white-space:nowrap;';
+    btn.addEventListener('mouseenter', function () { btn.style.background = '#2b2f42'; });
+    btn.addEventListener('mouseleave', function () { btn.style.background = ''; });
+    btn.addEventListener('mousedown', function (ev) {
+      ev.preventDefault();
+      close();
+      item[1]();
+    });
+    menu.appendChild(btn);
+  });
+  var vw = window.innerWidth || 800, vh = window.innerHeight || 600;
+  menu.style.left = Math.max(8, Math.min(event.clientX, vw - 250)) + 'px';
+  menu.style.top = Math.max(8, Math.min(event.clientY, vh - 40 - items.length * 36)) + 'px';
+  document.body.appendChild(menu);
+  document.addEventListener('mousedown', outside, true);
+}
+/* 規則檔先在背景載入，第一次在畫布改字時就能套用 */
+ensureImportTextRules();
+
 function applyImportCanvasTextRules(el, col, idx, ctxName, key) {
   if (!el || !col || !key) return;
   var originalRaw = readEditableText(el);
   /* 失焦時沿用編輯模式：使用者分好的排不重新自動斷行。 */
   var raw = normalizeCanvasTextBreaks(originalRaw, col, key, 'edit');
+  /* 活動頁資源：失焦時套禁用語、自動補 $／千分位（右鍵豁免的數字不補），再整理排版。 */
+  var ruled = ctxName === 'import' ? importTextRulesTransform(col, key, raw) : null;
+  if (ruled) {
+    raw = ruled.text;
+    if (ruled.messages.length) showImportTextRuleToast(ruled.messages);
+  }
   /* 失焦時同樣只整理排版、不刪字（以前點進去再點出來，多出來的字就被刪掉了）。 */
   var limited = canvasTextRulesEnabled(ctxName) ? layoutCanvasTextNoLoss(el, raw, col, key) : raw;
   var textChanged = limited !== originalRaw;
@@ -24478,6 +24776,10 @@ function bindCanvasEditable(mountEl, col, idx, ctxName) {
       selection.addRange(range);
       el.dispatchEvent(new Event('input', { bubbles: true }));
     });
+    /* 右鍵：暫時不加$和千分位、不強制變阿拉伯數字（只在活動頁資源） */
+    if (ctxName === 'import') {
+      el.addEventListener('contextmenu', function (event) { showImportTextRuleMenu(event, el, col, key); });
+    }
     el.addEventListener('input', function () {
       var rawText = readEditableText(el);
       var text = normalizeCanvasTextBreaks(rawText, col, key, 'edit');
@@ -24947,6 +25249,7 @@ function afterImportParsed(rawColumns, options) {
         _dynamicRowRows: oldCol && Array.isArray(oldCol._dynamicRowRows) ? oldCol._dynamicRowRows.slice() : undefined,
         _imageOrder: oldCol && Array.isArray(oldCol._imageOrder) ? oldCol._imageOrder.slice() : [],
         _imageOrderCustom: !!(oldCol && oldCol._imageOrderCustom),
+        _textExempt: oldCol ? cloneImportTextExempt(oldCol._textExempt) : {},
         _imagePartLayerOrder: oldCol ? cloneImportImagePartLayerOrder(oldCol._imagePartLayerOrder) : {}
       };
     });
@@ -24956,6 +25259,8 @@ function afterImportParsed(rawColumns, options) {
     currentImportHasBottomWorkOrder = !!options.hasBottomWorkOrder && !!latestBottomWorkOrder;
     queueBottomPersist();
     currentImportColumns = columns;
+    /* 工單文字套禁用語、金額補 $／千分位（規則非同步載入，載入後才套並重畫）。暫存檔還原不走這裡。 */
+    runImportTextRulesAfterImport(columns);
     uploadImportSummary.activity = countUploadActivityResources(columns, currentImportHasBottomWorkOrder);
     if (typeof window.bodaMarkUploadReady === 'function') window.bodaMarkUploadReady('workorder', true); /* 工單匯入完成：「開始編輯」可以按 */
     renderUploadImportSummary();
@@ -25700,6 +26005,7 @@ function buildImportSnapshot() {
         dynamicRowRows: Array.isArray(col._dynamicRowRows) ? col._dynamicRowRows.slice() : null,
         imageOrder: Array.isArray(col._imageOrder) ? col._imageOrder.slice() : [],
         imageOrderCustom: !!col._imageOrderCustom,
+        textExempt: cloneImportTextExempt(col._textExempt),
         imagePartLayerOrder: cloneImportImagePartLayerOrder(col._imagePartLayerOrder),
         data: dataCopy
       };
@@ -26360,6 +26666,7 @@ function restoreImportSnapshot(snap) {
         _dynamicRowRows: Array.isArray(c.dynamicRowRows) ? c.dynamicRowRows.slice() : undefined,
         _imageOrder: Array.isArray(c.imageOrder) ? c.imageOrder.slice() : [],
         _imageOrderCustom: !!c.imageOrderCustom,
+        _textExempt: cloneImportTextExempt(c.textExempt),
         _imagePartLayerOrder: cloneImportImagePartLayerOrder(c.imagePartLayerOrder || c._imagePartLayerOrder),
         data: c.data || {}
       };
@@ -26403,6 +26710,7 @@ function restoreImportSnapshot(snap) {
         _dynamicRowRows: Array.isArray(c.dynamicRowRows) ? c.dynamicRowRows.slice() : undefined,
         _imageOrder: Array.isArray(c.imageOrder) ? c.imageOrder.slice() : [],
         _imageOrderCustom: !!c.imageOrderCustom,
+        _textExempt: cloneImportTextExempt(c.textExempt),
         _imagePartLayerOrder: cloneImportImagePartLayerOrder(c.imagePartLayerOrder || c._imagePartLayerOrder),
         data: c.data || {}
       };
