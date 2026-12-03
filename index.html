@@ -25726,8 +25726,30 @@ function resetBeforeWorkorderImport() {
   });
 }
 
-/* 讀進來的 JSON：匯入暫存檔就還原，否則當作本工具的 JSON 工單。 */
+/* 2026-12-03：曝光資源（shopee2）自己「⬇ 下載暫存」的 bn-state-*.json，只有 BN、沒有活動頁資源／工單。
+   格式和 MS 暫存檔裡的 exposureState 相同（version 1，含文字、LOGO、商品、版位勾選…）。 */
+function isExposureOnlyDraft(parsed) {
+  return !!(parsed && typeof parsed === 'object' && !parsed.type && parsed.version === 1 &&
+    (parsed.texts || parsed.layoutManifest || Array.isArray(parsed.logos) || Array.isArray(parsed.products)));
+}
+/* 只還原曝光資源：活動頁資源、圖片素材、吸底維持目前的樣子（沒有就維持空白），不先重置。 */
+function restoreExposureOnlyDraft(state) {
+  var levelId = String(state.checkedLevelId || '');
+  if (levelId && typeof window.woApplyLevelFromSnapshot === 'function') window.woApplyLevelFromSnapshot(levelId);
+  queueExposureSnapshotStateApply(state, 'exposure-draft');
+  var hasActivity = currentImportColumns && currentImportColumns.length;
+  var msg = '已載入曝光資源暫存檔（只有 BN' + (hasActivity ? '，活動頁資源維持原樣' : '，沒有活動頁資源') + '）';
+  setUploadStepState('import-drop', 'done', msg);
+  var importLog = document.getElementById('import-log');
+  if (importLog) importLog.innerHTML = '<span class="ok">' + lineIcon('done') + ' ' + esc(msg) + '</span>';
+  if (typeof window.bodaMarkUploadReady === 'function') window.bodaMarkUploadReady('snapshot', true);
+  if (typeof window.bodaUnlockWorkflow === 'function') window.bodaUnlockWorkflow();
+  appLoadingFinish('曝光資源暫存檔已載入');
+}
+
+/* 讀進來的 JSON：匯入暫存檔就還原；曝光資源暫存檔只還原 BN；否則當作本工具的 JSON 工單。 */
 function applyImportedJsonValue(parsed) {
+  if (isExposureOnlyDraft(parsed)) { restoreExposureOnlyDraft(parsed); return; }
   currentImportWorkbook = null;
   currentImportWorkbookName = '';
   currentImportActivityName = '';
@@ -25769,15 +25791,7 @@ function handleImportFile(file) {
     appLoadingUpdate(22, 'LOADING · 匯入工單', '檔案讀取完成，正在解析工單…', 32);
     try {
       if (name.endsWith('.json')) {
-        currentImportWorkbook = null;
-        currentImportWorkbookName = '';
-        currentImportActivityName = '';
-        var parsed = JSON.parse(reader.result);
-        if (parsed && parsed.type === 'wo_import_snapshot') {
-          restoreImportSnapshot(parsed);
-        } else {
-          afterImportParsed(parseImportOwnJSON(parsed), { source: 'file', hasBottomWorkOrder: false });
-        }
+        applyImportedJsonValue(JSON.parse(reader.result));
       } else {
         /* 同一份工單也交給吸底工具原本的 WorkOrderImporter；如果使用者尚未開啟
            「吸底」頁簽，先暫存在記憶體，第一次開啟時再自動帶入。 */

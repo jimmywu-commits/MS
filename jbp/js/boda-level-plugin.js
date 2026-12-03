@@ -225,6 +225,9 @@
   }
   var SHEET = {};
   var sheetError = '';
+  /* 版位規則（exposure-placement-rules.js）載入完成前，planForLevel() 是空的：
+     這時候不能用空清單去改勾選，否則還原的勾選（含追加版位）會在規則到之前全部被清掉。 */
+  var sheetReady = false;
 
   function normalizeLevelId(v) {
     v = String(v == null ? '' : v);
@@ -475,6 +478,9 @@
         SHEET = {};
         sheetError = '讀不到曝光資源版位規則；未確認的版位不會顯示。';
       }
+      sheetReady = true;
+      /* 暫存比規則早還原時（慢電腦、第一次開），當時認不出追加家族；規則到了再補一次。 */
+      reattachRestoredAdditionalFamilies();
       cb();
     }
     if (window.BODA_EXPOSURE_PLACEMENT_RULES) { applyRules(); return; }
@@ -595,7 +601,7 @@
       userTouched[String(id)] = true;
       if (window.checked) window.checked[String(id)] = !!map[id];
     });
-    restoreAdditionalFamiliesFromChecked(restoredChecked);
+    reattachRestoredAdditionalFamilies();
   };
 
   /* 「＋追加版位」選過的版位家族不在等級預設清單裡；暫存只記得各版位的勾選，
@@ -620,8 +626,21 @@
     additionalSlotsSelected[currentLevelId] = selected;
     additionalSlotLayoutIds[currentLevelId] = addedIds;
   }
+  /* 每次重畫勾選清單前補一次：只要還原的勾選裡有「有勾、但目前清單沒有」的版位，就把它的追加家族接回來。
+     使用者之後手動取消的版位會同步改 restoredChecked（見 myOnCheck），不會被這裡又接回來。 */
+  function reattachRestoredAdditionalFamilies() {
+    if (!sheetReady) return;
+    var has = Object.keys(restoredChecked).some(function (id) { return !!restoredChecked[id]; });
+    if (has) restoreAdditionalFamiliesFromChecked(restoredChecked);
+  }
+  /* 使用者手動改勾選後，還原紀錄跟著改，避免之後重畫時用舊的還原值把追加家族接回來。 */
+  function noteRestoredChange(id, val) {
+    if (Object.prototype.hasOwnProperty.call(restoredChecked, String(id))) restoredChecked[String(id)] = !!val;
+  }
 
   function syncChecked(plan) {
+    /* 規則還沒載入：清單是空的，不要把所有版位都改成未勾選。 */
+    if (!sheetReady) return;
     var checked = window.checked || (window.checked = {});
     var allow = {};
     plan.rows.forEach(function (r) {
@@ -778,11 +797,15 @@
         checked[layout.id] = !!picks[String(layout.id)];
         userTouched[layout.id] = true;
         noteManualCheck(layout.id, checked[layout.id]);
+        noteRestoredChange(layout.id, checked[layout.id]);
       });
     });
     closeAdditionalSlots();
     myRenderChecks();
     if (typeof window.renderPreviews === 'function') window.renderPreviews();
+    /* 追加視窗不在側欄裡，自動暫存聽不到它的勾選；主動通知存檔，
+       否則 30 秒內重新整理或關頁，追加的版位就沒存進本機暫存。 */
+    try { document.dispatchEvent(new CustomEvent('bn-state-dirty')); } catch (e) {}
     if (typeof window._bnSyncLogoLayoutSelection === 'function') {
       try { Promise.resolve(window._bnSyncLogoLayoutSelection()).catch(function () {}); } catch (e) {}
     }
@@ -829,6 +852,7 @@
     paintEmptyText();
     var wrap = document.getElementById('layout-checks');
     if (!wrap) return;
+    reattachRestoredAdditionalFamilies();
     var plan = planForLevel();
     updateAdditionalSlotsButton(plan);
     syncChecked(plan);
@@ -883,6 +907,7 @@
       checked[r.layout.id] = !!val && !workorderBlocksAutoCheck(r.layout);
       userTouched[r.layout.id] = true;
       noteManualCheck(r.layout.id, checked[r.layout.id]);
+      noteRestoredChange(r.layout.id, checked[r.layout.id]);
     });
     if (plan.rows.some(function (r) { return r.layout && isLogoVariantLayout(r.layout); })) {
       _logoVariantManualOverride = false;
@@ -926,6 +951,7 @@
     checked[id] = !!val;
     userTouched[id] = true;
     noteManualCheck(id, val);
+    noteRestoredChange(id, val);
     var selected = (planForLevel().rows || []).find(function (r) {
       return r.layout && String(r.layout.id) === String(id);
     });
@@ -963,6 +989,9 @@
       if (!variants.length || (!pair.none && (!pair.square || !pair.horizontal))) return;
       /* 工單總覽沒列到的版位（已取消勾選）：自動選 LOGO 版本時不要再勾回來。 */
       if (variants.every(workorderBlocksAutoCheck)) return;
+      /* 整組（方／橫／無）都沒勾＝使用者或暫存把這個版位拿掉了：LOGO 自動選版只換方／橫，不把它勾回來
+         （否則上傳暫存、換 LOGO 後，拿掉的等級預設版位又會跑回來）。 */
+      if (fromLogoAuto && !variants.some(function (layout) { return !!checked[layout.id]; })) return;
       variants.forEach(function (layout) {
         var currentVariant = logoVariantOf(layout);
         var next = variant === 'none' ? (pair.none ? currentVariant === 'none' : true) :
@@ -1047,6 +1076,8 @@
     var replay = !!(importId && workorderPlacement && workorderPlacement.importId === importId) ||
       !!(restoreAuthorityAt && importTime && importTime <= restoreAuthorityAt);
     writeWorkorderPlacement({ importId: importId, slots: slots, order: slotOrder });
+    /* 新匯入的工單比之前還原的暫存新：舊暫存的追加家族不要再被接回來。 */
+    if (!replay) restoredChecked = {};
     var checked = window.checked || (window.checked = {});
     var present = {};
     (planForLevel().rows || []).forEach(function (r) {

@@ -993,6 +993,10 @@
           var shapeTxt=ratioInfo.shape==='horizontal'?'橫':'方';
           name.textContent='Logo '+(i+1)+'・'+shapeTxt+' '+ratioInfo.label.replace(/\s/g,'');
           name.title=shapeTxt+' LOGO｜精確 '+ratioInfo.exact+'｜寬÷高 '+ratioInfo.ratioText+'（寬÷高 > 1.5 算橫，4:6～6:4 算方）';
+        }else if(Number(lg.ratio)>0 && !window.BNLogoTrim && !renderLogoList._loadingTrim){
+          /* 從暫存檔還原的 LOGO 不會經過裁邊，BNLogoTrim 還沒載入：載入後再畫一次清單 */
+          renderLogoList._loadingTrim=true;
+          loadScriptOnce('js/logo-autotrim-plugin.js?v=20261203-floor').then(function(){ renderLogoList(); })['catch'](function(){});
         }
         /* 恢復「加圓邊和底色」狀態（縮圖直接顯示加好底色的圖） */
         if(lg.plate){ img.dataset.bnLogoRound='1'; }
