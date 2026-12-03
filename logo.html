@@ -114,7 +114,7 @@ dt{color:var(--ink3);} dd{margin:0;color:var(--ink2);word-break:break-all;}
   <div class="empty" id="empty">還沒有上傳 LOGO</div>
 </div>
 
-<script src="shopee2/js/logo-autotrim-plugin.js?v=20261203-logo-tool"></script>
+<script src="shopee2/js/logo-autotrim-plugin.js?v=20261203-floor"></script>
 <script src="JS/vendor/jszip-3.10.1.min.js"></script>
 <script>
 (function () {
@@ -140,16 +140,14 @@ dt{color:var(--ink3);} dd{margin:0;color:var(--ink2);word-break:break-all;}
       ? window.BNLogoTrim.classify(ratio)
       : (ratio > SQUARE_MAX + 1e-6 ? 'horizontal' : 'square');
   }
-  /* 「幾比幾」：寬＋高＝10 的比例，四捨五入到整數（5:5、6:4、4:6、7:3…）；另給一位小數的精確值 */
-  function tenSplit(ratio) {
-    var w = 10 * ratio / (1 + ratio);
-    var rw = Math.max(1, Math.min(9, Math.round(w)));
-    return { label: rw + ' : ' + (10 - rw), exact: w.toFixed(2) + ' : ' + (10 - w).toFixed(2) };
-  }
+  /* 「幾比幾」與寬÷高的顯示（不四捨五入，兩邊無條件捨去：6.34:3.66 寫 6:3，6:4 一定是方）：
+     和 shopee2 上傳 LOGO 清單共用 BNLogoTrim.split，規則只寫在 logo-autotrim-plugin.js 一處。 */
+  function tenSplit(ratio) { return window.BNLogoTrim.split(ratio); }
+  function ratioText(ratio) { return window.BNLogoTrim.split(ratio).ratioText; }
   function nearBoundary(ratio) {
     if (Math.abs(ratio - SQUARE_MAX) <= NEAR * SQUARE_MAX) return ratio > SQUARE_MAX + 1e-6
-      ? '比 6:4 略寬（寬÷高 ' + ratio.toFixed(2) + ' > 1.5），判為橫 LOGO；再窄一點就會變成方 LOGO'
-      : '在 6:4 以內（寬÷高 ' + ratio.toFixed(2) + ' ≤ 1.5），判為方 LOGO；再寬一點就會變成橫 LOGO';
+      ? '比 6:4 略寬（寬÷高 ' + ratioText(ratio) + ' > 1.5），判為橫 LOGO；再窄一點就會變成方 LOGO'
+      : '在 6:4 以內（寬÷高 ' + ratioText(ratio) + ' ≤ 1.5），判為方 LOGO；再寬一點就會變成橫 LOGO';
     if (Math.abs(ratio - SQUARE_MIN) <= NEAR * SQUARE_MIN && ratio < SQUARE_MIN) return '比 4:6 更窄的直式 LOGO，MS 會比照方 LOGO';
     if (ratio < SQUARE_MIN) return '比 4:6 更窄的直式 LOGO，MS 會比照方 LOGO（放進方版位會偏小）';
     return '';
@@ -254,7 +252,7 @@ dt{color:var(--ink3);} dd{margin:0;color:var(--ink2);word-break:break-all;}
       '<img alt="' + esc(item.name) + '" src="' + esc(r.src) + '"></div>' +
       '<div class="body">' +
         '<div class="name">' + esc(item.name) + '</div>' +
-        '<div class="ratio"><span class="big">' + split.label + '</span><span class="exact">精確 ' + split.exact + '<br>寬÷高 ' + r.ratio.toFixed(2) + '</span></div>' +
+        '<div class="ratio"><span class="big">' + split.label + '</span><span class="exact">精確 ' + split.exact + '<br>寬÷高 ' + ratioText(r.ratio) + '</span></div>' +
         '<div class="meter" title="左邊越窄、右邊越寬；60% 位置是 6:4 界線"><i style="left:' + pos.toFixed(1) + '%"></i></div>' +
         '<div class="meter-l"><span style="left:0">← 窄</span><span style="left:50%">5:5</span><span class="edge" style="left:60%">6:4</span><span style="left:100%">寬 →</span></div>' +
         '<dl>' +

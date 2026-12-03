@@ -196,6 +196,27 @@
     return ratio > SQUARE_MAX + 1e-6 ? 'horizontal' : 'square';
   }
 
+  /* 2026-12-03：「幾比幾」顯示（寬＋高＝10）。不四捨五入，兩邊都無條件捨去小數：
+     寬÷高 1.73（6.34:3.66）以前四捨五入成 6:4，看起來像方 LOGO 卻判成橫；現在顯示 6:3。
+     只有剛好 6:4（寬÷高 1.5）才會寫 6:4，比 6:4 寬一點點的橫 LOGO 都會是 6:3 以上，
+     所以 6:4 一定是方、6:3 一定是橫。精確值另外給兩位小數。
+     logo.html 與 shopee2 上傳 LOGO 清單共用這一份。 */
+  function split(ratio) {
+    ratio = Number(ratio);
+    if (!(ratio > 0)) return null;
+    var shape = classify(ratio), w = 10 * ratio / (1 + ratio);
+    var lw = Math.floor(w + 1e-9), lh = Math.floor(10 - w + 1e-9);
+    var ed = (shape === 'horizontal' && w.toFixed(2) === '6.00') ? 3 : 2;
+    var rt = ratio.toFixed(2);
+    if (shape === 'horizontal' && rt === '1.50') rt = ratio.toFixed(3);
+    return {
+      shape: shape,
+      label: lw + ' : ' + lh,
+      exact: w.toFixed(ed) + ' : ' + (10 - w).toFixed(ed),
+      ratioText: rt
+    };
+  }
+
   /* ── 主流程：吃 src，回傳裁好的 src ──
      2026-11-30（反饋V5）：PNG、JPG 一進來都先找出 LOGO 實際範圍，
      把四周多餘的透明、白底「或有色底」裁掉（2026-08 時只裁白／透明，有色底也一併裁），
@@ -290,6 +311,7 @@
     trim: trim,
     findBox: findBox,
     classify: classify,
+    split: split,
     plate: plate,
     DEFAULTS: DEFAULTS
   };

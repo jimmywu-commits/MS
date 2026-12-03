@@ -846,6 +846,7 @@
         logo.ratio = ratio;
         /* 2026-11-30（反饋V5）：6:4～4:6 之間都算方 Logo，比 6:4 更寬才是橫 Logo */
         logo.shape = logoShapeOf(ratio);
+        if(typeof renderLogoList === 'function') renderLogoList();
         return applyLogoLayoutVariant(logo.shape);
       }
 
@@ -986,6 +987,13 @@
         var row=document.createElement('div');row.className='bn-prod-item';
         var img=document.createElement('img');img.src=(lg.plate && lg.plateSrc) ? lg.plateSrc : lg.src;
         var name=document.createElement('span');name.textContent='Logo '+(i+1);
+        /* 2026-12-03：顯示方／橫與幾比幾（BNLogoTrim.split：不四捨五入到整數，橫 LOGO 一定大於 6:4） */
+        var ratioInfo=(Number(lg.ratio)>0 && window.BNLogoTrim && window.BNLogoTrim.split) ? window.BNLogoTrim.split(lg.ratio) : null;
+        if(ratioInfo){
+          var shapeTxt=ratioInfo.shape==='horizontal'?'橫':'方';
+          name.textContent='Logo '+(i+1)+'・'+shapeTxt+' '+ratioInfo.label.replace(/\s/g,'');
+          name.title=shapeTxt+' LOGO｜精確 '+ratioInfo.exact+'｜寬÷高 '+ratioInfo.ratioText+'（寬÷高 > 1.5 算橫，4:6～6:4 算方）';
+        }
         /* 恢復「加圓邊和底色」狀態（縮圖直接顯示加好底色的圖） */
         if(lg.plate){ img.dataset.bnLogoRound='1'; }
         else if(lg.round){ img.dataset.bnLogoRound='1'; img.style.borderRadius='50%'; }
@@ -1239,7 +1247,7 @@
         return window.BNLogoTrim.trim(src)['catch'](function(){ return null; });
       }
       if(window.BNLogoTrim) return run();
-      return loadScriptOnce('js/logo-autotrim-plugin.js?v=20261130-v5')
+      return loadScriptOnce('js/logo-autotrim-plugin.js?v=20261203-floor')
         .then(run)['catch'](function(){ return null; });
     }
     function logoAutoTrimSrc(src){
@@ -1276,7 +1284,7 @@
           .then(function(out){ lg.plateSrc = out; return lg; });
       }
       if(window.BNLogoTrim && window.BNLogoTrim.plate) return run();
-      return loadScriptOnce('js/logo-autotrim-plugin.js?v=20261130-v5').then(run)['catch'](function(){ return lg; });
+      return loadScriptOnce('js/logo-autotrim-plugin.js?v=20261203-floor').then(run)['catch'](function(){ return lg; });
     }
     function refreshAllLogoPlates(){
       return Promise.all((window._bnLogos || []).map(function(lg){
