@@ -368,6 +368,8 @@
 
     /* 掛標：自動依目前版位檔名讀 html/img/tag/版位名_r 或 _w，預設紅色。
        修正版：同時建立紅/白兩張疊圖，切換時只控制 display，避免 iframe postMessage 時機與瀏覽器快取造成不切換。 */
+    var _bnCatbnTag = /^HBN_/i.test(fname) &&
+      /^#catbn$/i.test((new URLSearchParams(location.search).get('bnhash') || '').trim());
     var _bnTagColor = 'red';
     var _bnTagWrap = null;
     var _bnTagImgs = { red: null, white: null };
@@ -435,6 +437,7 @@
     }
     function _bnBuildTagCandidates(color){
       var suffix = color === 'white' ? 'w' : 'r';
+      if(_bnCatbnTag) return ['img/tag/SBA_APP_' + suffix + '.png'];
       var candidates = [];
       // 只嘗試實際會用到的副檔名（png 為主，jpg/webp 備用），避免每個檔名都要試 6 種副檔名
       // 造成組合爆炸（過多無效請求容易被 GitHub Pages 判定為 429 太多請求）。
@@ -483,6 +486,8 @@
           img.alt = '';
         }
         img.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;object-fit:fill;pointer-events:none;display:none;';
+        /* CATBN 沿用同寬的 SBA APP 掛標，按原圖比例顯示。 */
+        if(_bnCatbnTag) img.style.height = 'auto';
         if(img.parentNode !== _bnTagWrap) _bnTagWrap.appendChild(img);
         _bnTagImgs[color] = img;
       });

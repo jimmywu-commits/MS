@@ -1336,10 +1336,14 @@ function isAllModeHash(raw){
   var s = String(raw || '').replace(/^#/,'').trim().toLowerCase();
   return s === 'all';
 }
+function isCatbnModeHash(raw){
+  return /^#catbn$/i.test(String(raw || '').trim());
+}
 function parseHashKeywords(raw){
   var s = (raw || '').replace(/^#/,'').trim().toLowerCase();
   if(!s) return [];
   if(isJbpModeHash(s) || isAllModeHash(s)) return [];
+  if(isCatbnModeHash(raw)) return ['hbn'];
   /* #logo 是首頁 LOGO 牆的專用入口，避免匹配其他含 LOGO 的版位；其餘 hash 沿用原規則。 */
   if(s === 'logo') return ['logo牆'];
   var found = [];
@@ -1732,6 +1736,7 @@ function additionalLayoutFamilyLabel(key, members) {
   return first || key;
 }
 function getAdditionalLayoutFamilies() {
+  if (isCatbnModeHash(location.hash)) return [];
   var groups = {};
   loadLayouts().forEach(function (layout) {
     if (!layout) return;
@@ -1953,7 +1958,7 @@ function renderPreviews() {
       '<div class="preview-block-body" id="pbody-' + l.id + '" style="min-height:' + Math.max(40, placeholderH) + 'px">' +
         '<iframe id="iframe-' + l.id + '"' +
           /* 每次重建 iframe 都帶時間戳，避免一般瀏覽器沿用舊版排版 HTML。 */
-          /* bnhash：主頁目前的 #hash，DD Card 用它判斷要不要顯示掛標（版位不讀父頁網址）。 */
+          /* 版位依 bnhash 判斷 DD Card 與 CATBN 的掛標，不直接讀父頁網址。 */
           ' data-bn-src="html/' + l.file + '?bnid=' + l.id + '&bnhash=' + encodeURIComponent(location.hash || '') + '&t=' + Date.now() + '"' +
           ' style="border:none;display:block;transform-origin:top left;visibility:hidden"' +
           '>' +
@@ -4494,6 +4499,7 @@ document.addEventListener("DOMContentLoaded",function(){
 /* Hash 過濾：當 URL hash 改變時（如從無 hash 改為 #ddcard），
    重新過濾左側排版列表。用戶也可以手動改 URL 即時切換過濾狀態。 */
 function applyHashFilter() {
+  if (isCatbnModeHash(location.hash)) closeAdditionalSlots();
   if (typeof renderChecks === 'function') renderChecks();
   if (typeof renderPreviews === 'function') renderPreviews();
 }
