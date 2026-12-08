@@ -918,7 +918,10 @@
       /* ZIP 匯出或剛匯出後，若舊暫存帶預設藍進來，不可覆蓋使用者目前吸色後的背景色。 */
       var guardActive = global._bnFrozenColorData || (global._bnBgColorExportGuardUntil && Date.now() < global._bnBgColorExportGuardUntil);
       if(!explicitUpload && guardActive && global._bnLastUserColorState){
+        /* guard 只為保護背景色；掛標紅白／自動是使用者的選擇，以暫存為準。 */
+        var savedTag = { tagColor: nextColors.tagColor, tagColorAuto: nextColors.tagColorAuto };
         nextColors = Object.assign(nextColors, clone(global._bnLastUserColorState));
+        if(savedTag.tagColorAuto !== undefined) Object.assign(nextColors, savedTag);
       }
       if(explicitUpload){
         /* 明確上傳的暫存檔必須完整還原自己的顏色，不可被目前頁面剛好仍在
@@ -1367,7 +1370,7 @@
             mainText:'#2b79c4', subText:'#2540b5', dateText:'#2b79c4',
             brandText:'#2b79c4', canvasBg:'#6bc0ec', ctaText:'#ffffff', ctaTextAuto:true,
             ctaBgAuto:true, ctaBg:'#2540b5', searchImageCtaBg:'#2540b5',
-            tagColor:'red', logoColor:'white'
+            tagColor:'red', tagColorAuto:true, logoColor:'white'
           });
           /* 預設文字／CTA 色改由父層吃色邏輯依預設底色推算（舊的固定藍對預設底會吃色）。 */
           if(typeof global.applyAutoTextPalette==='function'){
@@ -1377,7 +1380,7 @@
           if(typeof global.broadcastColors==='function') global.broadcastColors();
         }
 
-        if(typeof global.applyTagColor === 'function') global.applyTagColor('red');
+        if(typeof global.applyTagColor === 'function') global.applyTagColor('auto');
         if(typeof global.applyLogoColor === 'function') global.applyLogoColor('white');
 
         showToast('已清除，頁面即將重新整理…','ok');

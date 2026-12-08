@@ -435,8 +435,31 @@
       [base, decodedPath, zhBase, zhPath, norm].forEach(function(v){ _bnPushTagBase(arr, v); });
       return _bnUnique(arr);
     }
+    /* BOD／品牌之星等級改吃專屬資料夾；該資料夾沒有這個版位的圖就不掛標，不退回商城掛標。 */
+    var _BN_TAG_SET_DIRS = { bod: '今日旗艦店 BOD', brandstar: '品牌之星 Brand star' };
+    var _bnTagSet = '';
+    try { _bnTagSet = String(new URLSearchParams(location.search).get('bntagset') || '').trim(); } catch(_) {}
+    if(!Object.prototype.hasOwnProperty.call(_BN_TAG_SET_DIRS, _bnTagSet)) _bnTagSet = '';
+    function _bnTagSetFile(){
+      var n = _bnNormalizeTagName(fname);
+      if(/^coin/.test(n)) return 'Coin page BN.png';
+      if(/^ddcard/.test(n)) return 'DD Banner Card.png';
+      if(/^fbpost/.test(n)) return 'FB POST.png';
+      if(/^ig/.test(n)) return 'IG.png';
+      if(/^lpbnapp/.test(n)) return 'LPBN_APP.png';
+      if(/^lpbnpc/.test(n)) return 'LPBN_PC.png';
+      if(/^活動總覽/.test(n)) return 'HBN、活動總覽.png';
+      return '';
+    }
     function _bnBuildTagCandidates(color){
       var suffix = color === 'white' ? 'w' : 'r';
+      if(_bnTagSet){
+        var setFile = _bnTagSetFile();
+        if(!setFile) return [];
+        var rel = [_BN_TAG_SET_DIRS[_bnTagSet], color === 'white' ? '白-assets' : '紅-assets', setFile]
+          .map(encodeURIComponent).join('/');
+        return ['img/tag/' + rel, 'html/img/tag/' + rel];
+      }
       if(_bnCatbnTag) return ['img/tag/SBA_APP_' + suffix + '.png'];
       var candidates = [];
       // 只嘗試實際會用到的副檔名（png 為主，jpg/webp 備用），避免每個檔名都要試 6 種副檔名
@@ -451,7 +474,7 @@
       return _bnUnique(candidates).slice(0, 40);
     }
     function _bnTagCacheKey(color){
-      return 'bnTag:' + (fname || '') + ':' + color;
+      return 'bnTag:' + _bnTagSet + ':' + (fname || '') + ':' + color;
     }
     function _bnFindFirstImage(srcs, cb){
       var idx = 0;
@@ -552,8 +575,48 @@
         });
       });
     }
+    /* 自動紅白規則見 BADGE_COLOR_AUTO_SWITCH_SPEC.md；背景圖時主頁送來的背景色取自左上角＝掛標位置。 */
+    function _bnTagRgb(value){
+      var m = String(value || '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+      if(m) return { r:+m[1], g:+m[2], b:+m[3] };
+      var h = String(value || '').trim().replace(/^#/, '');
+      if(/^[0-9a-f]{3}$/i.test(h)) h = h.split('').map(function(x){ return x + x; }).join('');
+      if(!/^[0-9a-f]{6}$/i.test(h)) return null;
+      return { r:parseInt(h.slice(0,2),16), g:parseInt(h.slice(2,4),16), b:parseInt(h.slice(4,6),16) };
+    }
+    function _bnTagLum(rgb){
+      function ch(v){ v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }
+      return .2126 * ch(rgb.r) + .7152 * ch(rgb.g) + .0722 * ch(rgb.b);
+    }
+    function _bnTagContrast(a, b){
+      var la = _bnTagLum(a), lb = _bnTagLum(b);
+      return (Math.max(la, lb) + .05) / (Math.min(la, lb) + .05);
+    }
+    function _bnTagNearRed(rgb){
+      var max = Math.max(rgb.r, rgb.g, rgb.b), min = Math.min(rgb.r, rgb.g, rgb.b);
+      if(max === min || max === 0) return false;
+      var hue = max === rgb.r ? 60 * (rgb.g - rgb.b) / (max - min)
+        : max === rgb.g ? 60 * (2 + (rgb.b - rgb.r) / (max - min))
+        : 60 * (4 + (rgb.r - rgb.g) / (max - min));
+      if(hue < 0) hue += 360;
+      return (max - min) / max >= .30 && Math.min(hue, 360 - hue) <= 25;
+    }
+    function _bnAutoTagColor(){
+      var bg = _bnTagRgb(_bnFixedCanvasBackground || _bnCurrentCanvasBg);
+      if(!bg){
+        var bgEl = canvas.querySelector('.背景色') || canvas.querySelector('.bg') || canvas;
+        try { bg = _bnTagRgb(window.getComputedStyle(bgEl).backgroundColor); } catch(_) {}
+      }
+      if(!bg) return 'red';
+      var redC = _bnTagContrast({ r:208, g:1, b:27 }, bg);
+      var whiteC = _bnTagContrast({ r:255, g:255, b:255 }, bg);
+      if((_bnTagNearRed(bg) || _bnTagLum(bg) <= .35) && whiteC >= 3) return 'white';
+      if(redC >= 3 && redC >= whiteC) return 'red';
+      if(whiteC >= 3) return 'white';
+      return 'red';
+    }
     function _bnSetTagColor(color){
-      _bnTagColor = (color === 'white') ? 'white' : 'red';
+      _bnTagColor = (color === 'white' || color === 'red') ? color : _bnAutoTagColor();
       _bnRefreshTagVisibility();
       if(!_bnSkipTag && !_bnTagSrcs.red && !_bnTagSrcs.white) _bnLoadTagLayers();
     }
