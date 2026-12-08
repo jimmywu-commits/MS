@@ -12062,7 +12062,10 @@ function workOrderColumnWindow(ws, firstCol) {
     }
   };
 }
-/* 匯入時讀工單總覽一律用這個：有錨點→只看錨點欄以右；沒有錨點（MS 自己匯出的舊版工單）→原表。
+/* 匯入時讀工單總覽一律用這個：
+   - 有錨點→只看錨點欄以右；
+   - 沒有錨點但帶 _BODA_META（MS 自己匯出的舊版工單）→原表；
+   - 其他沒有錨點的工單總覽（2026-12-07 起可憑 Layout 頁簽匯入）→整張不讀，回傳 null，避免讀到左邊的總表。
    會寫回工單的流程（下載工單）不要用這個，要用 workOrderWorksheet 拿真正的頁簽。 */
 function workOrderOverviewSheet(wb) {
   var ws = workOrderWorksheet(wb, '工單總覽');
@@ -12073,13 +12076,32 @@ function workOrderOverviewSheet(wb) {
   if (anchor) {
     view = workOrderColumnWindow(ws, anchor.col);
     view.overviewAnchor = { row: anchor.row, col: anchor.col - Math.max(0, anchor.col - 2) };
+  } else if (!workOrderWorksheet(wb, '_BODA_META')) {
+    view = null;
   }
   try { wb.__bodaOverviewView = { source: ws, view: view }; } catch (_) {}
   return view;
 }
-/* 能匯入的工單：工單總覽有「【製作內容文案】」標題（三合一工單），或是 MS 自己匯出、帶 _BODA_META 的工單。 */
+/* 三合一工單的 Layout 頁簽（2026-12-07）：頁簽名稱含「Layout」（例：MS Layout、Layout、Layout_Output、吸底 Layout）。
+   不算：名稱含「Template」（Layout_Template 2.0 是母版）、「舊／備份／副本／Backup／Copy」，以及隱藏頁簽。 */
+function isWorkOrderLayoutSheet(ws) {
+  if (!ws) return false;
+  var state = String(ws.state || 'visible');
+  if (state === 'hidden' || state === 'veryHidden') return false;
+  var name = String(ws.name || ws.title || '').trim();
+  return /layout/i.test(name) && !/template/i.test(name) && !/舊|備份|副本|backup|copy/i.test(name);
+}
+function workbookHasWorkOrderLayoutSheet(wb) {
+  var sheets = wb && Array.isArray(wb.worksheets) ? wb.worksheets : [];
+  return sheets.some(isWorkOrderLayoutSheet);
+}
+/* 能匯入的工單（2026-12-07 放寬）：以下任一即可，A＝三合一工單的 Layout 頁簽、B＝有「【製作內容文案】」的工單總覽
+   - A＋B、只有 A、只有 B；
+   - MS 自己匯出、帶 _BODA_META 的工單。
+   A、B 都沒有才跳「無法辨識」。 */
 function isRecognizedWorkOrderWorkbook(wb) {
   if (workOrderWorksheet(wb, '_BODA_META')) return true;
+  if (workbookHasWorkOrderLayoutSheet(wb)) return true;
   var ws = workOrderWorksheet(wb, '工單總覽');
   return !!workOrderOverviewAnchor(ws);
 }
@@ -25089,6 +25111,16 @@ function afterImportParsed(rawColumns, options) {
   options = options || {};
   var importLog = document.getElementById('import-log');
   if (!rawColumns || !rawColumns.length) {
+    /* 2026-12-07：只有工單總覽、沒有 Layout 頁簽的工單也算上傳成功——活動等級、曝光資源文案與背景
+       已在 parseImportXlsx 由工單總覽帶入，只是沒有活動頁版位可畫，不顯示紅字錯誤。 */
+    var overviewOnlyWb = currentImportWorkbook;
+    if (overviewOnlyWb && !workbookHasWorkOrderLayoutSheet(overviewOnlyWb)
+        && workOrderOverviewAnchor(workOrderWorksheet(overviewOnlyWb, '工單總覽'))) {
+      importLog.innerHTML = '<span class="ok">' + lineIcon('done') + ' 已讀取工單總覽（活動等級、曝光資源文案）；這份工單沒有 Layout 頁簽，不會畫出活動頁版位</span>';
+      setUploadStepState('import-drop', 'done', '已載入 ' + (currentImportWorkbookName || '工單') + '：只有工單總覽');
+      appLoadingFinish('已讀取工單總覽');
+      return;
+    }
     importLog.innerHTML = '<span class="err">沒有讀到任何版位資料，確認檔案格式是否正確</span>';
     setUploadStepState('import-drop', 'error', '沒有讀到版位資料，請確認檔案格式');
     appLoadingFinish('沒有讀到可匯入的版位資料');
@@ -25674,7 +25706,8 @@ function handleImportFile(file) {
       } else {
         /* 同一份工單也交給吸底工具原本的 WorkOrderImporter；如果使用者尚未開啟
            「吸底」頁簽，先暫存在記憶體，第一次開啟時再自動帶入。
-           先讀檔確認是認得的工單（有「【製作內容文案】」），再重置上一份工單；認不出就跳警示、什麼都不清。 */
+           先讀檔確認是認得的工單（isRecognizedWorkOrderWorkbook：Layout 頁簽或有「【製作內容文案】」的工單總覽），
+           再重置上一份工單；認不出就跳警示、什麼都不清。 */
         loadImportWorkbook(reader.result).then(function (wb) {
           assertRecognizedWorkOrder(wb);
           clearPreviousPlacementStatus();
