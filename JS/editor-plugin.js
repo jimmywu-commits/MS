@@ -149,6 +149,8 @@
     let targetImg = null, targetBox = null, originalSrc = '';
     /* 自動去背開關：uncutSrc＝沒去背的原圖；cutSrc＝自動去背後的圖（沒有就是 null＝原圖本身已去背或去背不了）。 */
     let uncutSrc = '', cutSrc = null, cutoutOn = true, cutFailed = false;
+    /* ICON、簽名圖：固定不加影子，不顯示「自動去背」開關，也不改素材的去背狀態。 */
+    let fixedNoShadow = false;
     let mode = 'none', isDrawing=false, cropStart=null, cropEnd=null, activeCropEdge=null;
     let lastPointerPoint=null, pickedBgColor=null, rotateDrag=null;
     /* 旋轉永遠從同一張未旋轉的底圖重算。這和 Shopee 的 baseSrc → rotate → shadow
@@ -641,6 +643,7 @@
       if(!targetImg || !hasImage()) return;
       const productOnly = renderProductOnlyCanvas();
       const keepOriginal = !cutoutOn;   /* 自動去背關閉：原圖不去背、不加影子 */
+      const noShadowFixed = fixedNoShadow; /* ICON／簽名圖：不加影子，也不寫去背開關狀態 */
       /* 不去背的原圖多半是不透明照片；存成 PNG 會非常大，沒有透明像素就改存高品質 JPEG。 */
       const productUrl = (keepOriginal && !canvasHasAlpha(productOnly))
         ? productOnly.toDataURL('image/jpeg', 0.95)
@@ -665,7 +668,8 @@
            時也同步寫一份，兩種既有畫布都能保留旋轉後商品本體的幾何。 */
         [stateRef, imgRef].filter((node, index, list)=>node && node.dataset && list.indexOf(node) === index).forEach(node=>{
           node.dataset.baseSrc = productUrl;
-          node.dataset.noCutout = keepOriginal ? '1' : '0';
+          if(noShadowFixed) delete node.dataset.noCutout;
+          else node.dataset.noCutout = keepOriginal ? '1' : '0';
           node.dataset.outputRatio = String(outputWidth / Math.max(1, outputHeight));
           node.dataset.productOnlyRatio = String(sourceWidth / Math.max(1, sourceHeight));
           node.dataset.layoutSourceWidth = String(sourceWidth);
@@ -689,7 +693,7 @@
         };
         imgRef.src = finalUrl;
         close();
-        if(typeof window.showToast === 'function') window.showToast('商品圖與目前影子已套用', 'ok', 1600);
+        if(typeof window.showToast === 'function') window.showToast(noShadowFixed || keepOriginal ? '圖片編輯已套用' : '商品圖與目前影子已套用', 'ok', 1600);
       }
 
       /* 對應 Shopee 的 baseSrc → rotate → shadow：先把編輯器中的旋轉結果當成新的
@@ -699,7 +703,8 @@
         applyRenderedResult(productUrl, null);
       }else if(shadow && typeof shadow.composeProduct === 'function'){
         setStatus('正在以目前光影設定重新合成影子…');
-        shadow.composeProduct(productUrl).then(result=>{
+        /* 帶原本的 <img>（src 還是編輯前的網址），單張關影子的圖套用後也維持沒有影子 */
+        shadow.composeProduct(productUrl, imgRef).then(result=>{
           applyRenderedResult((result && result.url) || productUrl, result && result.geometry);
         }).catch(err=>{
           console.warn('[HBN editor] 商品影子重新合成失敗，改套用商品底圖', err);
@@ -833,7 +838,8 @@
       uncutSrc = originalSrc;
       cutSrc = undefined; cutFailed = false;
       const api = window.BODAImportShadow;
-      const canToggle = !!(api && typeof api.cutoutDataUrl === 'function');
+      fixedNoShadow = !!(api && typeof api.isFixedNoShadow === 'function' && api.isFixedNoShadow(imgEl));
+      const canToggle = !fixedNoShadow && !!(api && typeof api.cutoutDataUrl === 'function');
       /* 匯入工單的商品預設會自動去背；這張若已被標成「不去背」就維持關閉。 */
       cutoutOn = canToggle ? !(typeof api.isNoCutout === 'function' && api.isNoCutout(imgEl)) : false;
       if(cutoutToggleBtn) cutoutToggleBtn.style.display = canToggle ? '' : 'none';

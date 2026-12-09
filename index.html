@@ -900,6 +900,11 @@ html,body{height:100%;background:var(--bg);color:var(--ink);
 .import-logo-bg-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:-2px 0 8px 32px;font-size:10.5px;color:var(--ink2);}
 .import-logo-bg-input{width:30px;height:24px;padding:0;border:1px solid var(--border);border-radius:5px;background:#fff;cursor:pointer;}
 .import-logo-bg-hex{width:76px;font:inherit;font-size:11px;padding:3px 5px;border:1px solid var(--border);border-radius:5px;}
+/* 單張影子開關：商品／贈品／人物圖預設開；ICON 與簽名圖沒有這一列。 */
+.import-shadow-row{display:flex;align-items:center;gap:6px;margin:-2px 0 8px 32px;font-size:10.5px;color:var(--ink2);}
+.import-shadow-row .import-shadow-note{color:var(--ink3);font-size:9.5px;line-height:1.3;}
+#import-canvas-tools .if-btn.import-shadow-toggle{min-width:38px;}
+#import-canvas-tools .if-btn.import-shadow-toggle.is-on{border-color:var(--teal);color:var(--teal-dark);background:var(--teal-tint);}
 .import-band-tool-col .import-image-tool-row{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;}
 .import-band-tool-col .import-image-tool-row .import-image-tool-label{min-width:24px;flex:1 1 28px;}
 .import-band-tool-col .import-image-tool-row .import-image-tool-actions{display:flex;flex:0 0 auto;flex-wrap:nowrap;min-width:0;}
@@ -8032,7 +8037,7 @@ body.tutorial-msbn #canvas-area{min-height:100vh;overflow:visible;}
 <script src="core/schema-renderer.js?v=20261203-capture-clean"></script>
 <script src="shadow-module/shadow-plugin.js?v=20261019-shadow3"></script>
 <script src="JS/image-layout.js?v=20261118-fill7"></script>
-<script src="JS/editor-plugin.js?v=20261118-cutout2"></script>
+<script src="JS/editor-plugin.js?v=20261209-shadow-toggle"></script>
 <script src="jbp/js/logo-editor-plugin.js"></script>
 
 <script>
@@ -15210,10 +15215,11 @@ function importShadowFingerprint(value) {
 }
 function importShadowBakeKey(img) {
   if (!img || !img.baseUrl) return '';
+  var st = importShadowSettingsFor(img);
   /* 'off-cutout'：關掉影子改成輸出去背圖；舊的 'off' 成品（白底原圖）因此會重製一次。 */
-  var engine = importShadowSettings.angle === 'off' ? 'off-cutout' : (isImportShadowEngineReady() ? 'on' : '');
+  var engine = st.angle === 'off' ? 'off-cutout' : (isImportShadowEngineReady() ? 'on' : '');
   if (!engine) return '';
-  return ['v1', engine, importShadowSettings.angle, importShadowSettings.offsetX, importShadowSettings.offsetY,
+  return ['v1', engine, st.angle, st.offsetX, st.offsetY,
     importShadowColorForBackground(importShadowActualBackground()), importShadowFingerprint(img.baseUrl)].join('|');
 }
 /* 標記結尾 #g＝烘出有影子幾何的成品（沿用時幾何必須還找得到，否則重烘補回）；
@@ -15258,9 +15264,24 @@ window.BODAImportShadow.isNoCutout = function (imgEl) {
     importShadowAssetForCanvasValue((imgEl.dataset && imgEl.dataset.baseSrc) || '');
   return !!(asset && asset.noCutout);
 };
-window.BODAImportShadow.composeProduct = function (baseUrl) {
+/* 這張畫布圖片固定不加影子（ICON、簽名圖）：編輯視窗不顯示「自動去背」開關，套用後也不合成影子。 */
+window.BODAImportShadow.isFixedNoShadow = function (imgEl) {
+  if (!imgEl) return false;
+  var group = imgEl.closest ? imgEl.closest('.bn-imggroup') : null;
+  var zone = imgEl.closest ? imgEl.closest('[data-img-field]') : null;
+  var key = (group && group.getAttribute('data-field-key')) || (zone && zone.getAttribute('data-img-field')) || '';
+  if (key && isImportNoShadowFieldKey(key)) return true;
+  return importUrlIsIconAsset(imgEl.getAttribute('src') || imgEl.src || '') ||
+    importUrlIsIconAsset((imgEl.dataset && imgEl.dataset.baseSrc) || '');
+};
+/* ref（選填）：原本畫布上的圖片網址或 <img>，用來找出素材，套用 ICON／單張關影子的設定。 */
+window.BODAImportShadow.composeProduct = function (baseUrl, ref) {
   if (!baseUrl) return Promise.resolve({ url: baseUrl, geometry: null });
-  if (importShadowSettings.angle === 'off') {
+  var refUrl = ref && typeof ref === 'object' ? (ref.getAttribute('src') || ref.src || '') : String(ref || '');
+  var asset = refUrl ? importShadowAssetForCanvasValue(refUrl) : null;
+  if (importAssetIsIcon(asset)) return Promise.resolve({ url: baseUrl, geometry: null });
+  var st = importShadowSettingsFor(asset);
+  if (st.angle === 'off') {
     /* 關掉影子也要維持去背：從同一份前處理取去背圖，取不到時才用原圖。 */
     return importShadowPrepared(baseUrl).then(function (prep) {
       return { url: importShadowCutoutUrl(prep) || baseUrl, geometry: null };
@@ -15272,9 +15293,9 @@ window.BODAImportShadow.composeProduct = function (baseUrl) {
   }
   /* 把本次設定複製起來；合成中若使用者移動滑桿，這張圖仍會使用按下「完成套用」當下的設定。 */
   var settings = {
-    angle: importShadowSettings.angle,
-    offsetX: importShadowSettings.offsetX,
-    offsetY: importShadowSettings.offsetY
+    angle: st.angle,
+    offsetX: st.offsetX,
+    offsetY: st.offsetY
   };
   return importShadowPrepared(baseUrl).then(function (prep) {
     var baked = importShadowRender(prep, settings);
@@ -15449,9 +15470,11 @@ function importCanvasTransformPresent(job, location, rotatedBase, rendered, pers
   /* 存進現有工單暫存；不重畫整個 mount，選取框、位置和目前縮放因此都不會丟失。 */
   queueImportStateSave();
   saveImportImageLayout();
+  /* 素材清單也要存：不然重新整理後旋轉過的圖對不回素材，ICON／單張關影子會被當成新商品補上影子。 */
+  queueBottomPersist();
   var log = document.getElementById('import-log');
   if (log) log.innerHTML = '<span class="ok">' + lineIcon('done') + ' ' +
-    (isImportNoShadowFieldKey(location.fieldKey) ? '代言人圖已旋轉' : '商品已旋轉並即時重製影子') + '</span>';
+    (location.noShadow || (asset && asset.shadowOff) ? '圖片已旋轉' : '商品已旋轉並即時重製影子') + '</span>';
 }
 
 function importCanvasTransformRun(job, detail, force) {
@@ -15464,12 +15487,15 @@ function importCanvasTransformRun(job, detail, force) {
   job.lastRunAt = Date.now();
   var generation = ++job.generation;
   var rotatedBase = '';
-  /* 代言人圖（與簽名圖同屬不烘影子的欄位）：旋轉後直接使用，不合成影子、不裁白底。 */
-  var noShadow = isImportNoShadowFieldKey(location.fieldKey);
+  /* 簽名圖、ICON、「自動去背」關掉的圖：旋轉後直接使用，不合成影子、不裁白底。 */
+  var oldAsset = importShadowAssetForCanvasValue(location.oldUrl);
+  var noShadow = isImportNoShadowFieldKey(location.fieldKey) || importAssetIsIcon(oldAsset) || !!(oldAsset && oldAsset.noCutout);
+  location.noShadow = noShadow;
   importCanvasTransformRotatedBase(job.baseUrl, angle, noShadow ? { alphaOnly: true } : null).then(function (base) {
     rotatedBase = base;
     if (noShadow) return { url: base, geometry: null };
-    return window.BODAImportShadow.composeProduct(base);
+    /* 帶原本的網址，單張關影子的圖旋轉後也維持沒有影子 */
+    return window.BODAImportShadow.composeProduct(base, location.oldUrl);
   }).then(function (rendered) {
     /* 拖曳中若已收到更新角度，舊影子不寫回畫面；只讓最後一筆覆蓋。 */
     if (job.generation !== generation || Math.abs(importCanvasTransformNormalizeAngle(job.angle - angle)) >= 0.15) return;
@@ -15485,7 +15511,7 @@ function importCanvasTransformRun(job, detail, force) {
     console.warn('[BODA] 畫布圖片旋轉／影子重製失敗：', err);
     if (job.ending) {
       var log = document.getElementById('import-log');
-      if (log) log.innerHTML = '<span class="err">' + (noShadow ? '代言人圖旋轉未套用，已保留原圖。' : '商品旋轉未套用，已保留原圖與原影子。') + '</span>';
+      if (log) log.innerHTML = '<span class="err">' + (noShadow ? '圖片旋轉未套用，已保留原圖。' : '商品旋轉未套用，已保留原圖與原影子。') + '</span>';
       job.ending = false;
       job.angle = 0;
       job.detail = null;
@@ -15883,6 +15909,7 @@ function refreshImportShadowView() {
     if (hex) hex.value = color;
     if (reset) reset.disabled = !asset.logoBg;
   });
+  refreshImportShadowToggles();
 }
 var importShadowReapplyStage = '';
 
@@ -16035,6 +16062,8 @@ function reapplyImportShadowToUploads(commit) {
     return chain.then(function () {
       importShadowReapplyStage = '合成商品影子';
       var oldUrl = img.url;
+      /* 單張關影子的素材用 'off'（保留去背、不加影子），其他照左側全域設定。 */
+      var imgSettings = importShadowSettingsFor(img);
       var bakeKey = importShadowBakeKey(img);
       /* 已經用目前設定烘過：直接沿用現有成品，只把欄位裡的原圖／舊網址換成它。 */
       if (importShadowBakeIsCurrent(img, bakeKey)) {
@@ -16052,14 +16081,14 @@ function reapplyImportShadowToUploads(commit) {
         /* 沿用的不用每張都換一次畫布：swap 會累積，迴圈結束後統一寫回、只重畫一次
            （原本每張都整份工單比對＋重畫，新上傳一批同名圖時光這裡就要 0.5 秒）。 */
         /* 跟重烘時一樣回報：合不出影子的圖（#n）列入「略過」，不算已套用。 */
-        if (keptGeom || importShadowSettings.angle === 'off') { done++; appliedUrls.add(kept); }
+        if (keptGeom || imgSettings.angle === 'off') { done++; appliedUrls.add(kept); }
         else skipped.push(img.name || ('商品圖 ' + (done + 1)));
         processed++;
         reportImageProgress('沿用已做好的影子');
         return;
       }
       return importShadowPrepared(img.baseUrl).then(function (prep) {
-        var baked = importShadowRender(prep, importShadowSettings);
+        var baked = importShadowRender(prep, imgSettings);
         /* 商品本體在烘好圖裡的位置要跟著素材存起來，重新載入後版位才知道怎麼擺 */
         var geom = importShadowGeometryOf(baked);
         var bakedKey = importShadowBakedKey(bakeKey, baked, geom);
@@ -16074,10 +16103,10 @@ function reapplyImportShadowToUploads(commit) {
         });
         swap[oldUrl] = baked;
         if (!geom) {
-          if (importShadowSettings.angle !== 'off') skipped.push(img.name || ('商品圖 ' + (done + 1)));
+          if (imgSettings.angle !== 'off') skipped.push(img.name || ('商品圖 ' + (done + 1)));
         }
         if (applyShadowSwapToColumns(swap)) refreshShadowCanvasNow();
-        if (geom || importShadowSettings.angle === 'off') { done++; appliedUrls.add(baked); }
+        if (geom || imgSettings.angle === 'off') { done++; appliedUrls.add(baked); }
         processed++;
         reportImageProgress('去背＋影子');
       }).catch(function (err) {
@@ -16742,10 +16771,27 @@ function loadBuiltinImportIcons(paths) {
 
 /* LOGO 圖欄位不去背、不加影子；只做白邊裁切（白底／透明底）或底色統一（有顏色的底）。商品圖等其他圖片欄位仍用烘好影子的版本。 */
 function isImportLogoFieldKey(key) { return /^logoImg\d*$/i.test(String(key || '')); }
-/* 簽名圖（signImg）與代言人／人物圖（endorserImg）：保留原圖，不去背、不烘影子，也不走 LOGO 的白邊裁切。 */
-function isImportNoShadowFieldKey(key) { return /^(?:signImg|endorserImg)\d*$/i.test(String(key || '')); }
-/* 真正要烘影子的圖片欄位：商品、贈品、情境等；LOGO 與簽名／人物圖都排除。 */
+/* 簽名圖（signImg）：保留原圖，不去背、不烘影子，也不走 LOGO 的白邊裁切。
+   代言人／人物圖（endorserImg）比照商品：預設去背＋影子，可在右側「圖片操作」單獨關掉影子。 */
+function isImportNoShadowFieldKey(key) { return /^signImg\d*$/i.test(String(key || '')); }
+/* 真正要烘影子的圖片欄位：商品、贈品、人物、情境等；LOGO 與簽名圖排除。 */
 function isImportShadowFieldKey(key) { return !isImportLogoFieldKey(key) && !isImportNoShadowFieldKey(key); }
+/* ICON（icon 資料夾的圖：「選擇 ICON」或工單寫 icon_ 檔名）一律不去背、不加影子，也不能打開影子。
+   ICON 素材帶 skipShadow；編輯視窗把「自動去背」關掉的圖也會帶 skipShadow，但同時有 noCutout，用這點區分。 */
+function importAssetIsIcon(asset) { return !!(asset && asset.skipShadow && !asset.noCutout); }
+function importUrlIsIconAsset(url) {
+  var key = String(url || '').trim();
+  if (!key) return false;
+  var asset = importShadowAssetForCanvasValue(key);
+  return asset ? importAssetIsIcon(asset) : !!importNoShadowAssetUrls[key];
+}
+/* 單張關影子（右側「圖片操作」的影子開關）：保留去背，只拿掉影子；同一張素材的所有使用處一起。 */
+function importShadowSettingsFor(asset) {
+  if (asset && asset.shadowOff) {
+    return { angle: 'off', offsetX: importShadowSettings.offsetX, offsetY: importShadowSettings.offsetY };
+  }
+  return importShadowSettings;
+}
 
 /* 找出網址屬於哪一張素材（原圖、烘過的版本或 LOGO 處理後的版本都算）；找不到回傳 -1。 */
 function importUploadIndexFor(url) {
@@ -16950,6 +16996,7 @@ function importUploadStateFields(img) {
   ['logoBg', 'logoUrl', 'logoMode', 'logoAuto', 'logoKey', 'shadowGeom', 'shadowKey'].forEach(function (k) { if (img[k]) out[k] = img[k]; });
   if (img.skipShadow) out.skipShadow = true;
   if (img.noCutout) out.noCutout = true;
+  if (img.shadowOff) out.shadowOff = true; /* 右側「圖片操作」單張關影子 */
   return out;
 }
 function importUploadFromState(img) {
@@ -17499,6 +17546,96 @@ function moveImportFieldImageLayer(idx, key, imageIndex, direction, ctxName) {
     log.innerHTML = '<span class="ok">' + lineIcon('done') + ' 已調整圖片前後圖層；圖片位置維持不變</span>';
   }
 }
+/* ══ 右側「圖片操作」的單張影子開關 ══
+   商品／贈品／人物圖預設有影子，可以單張關掉（保留去背、只拿掉影子）；
+   同一張素材的所有使用處一起開關，狀態存在素材上（shadowOff），跟著暫存走。
+   ICON 與簽名圖固定不加影子，不顯示這一列。
+   狀態：''＝不顯示；'on'／'off'＝可切換；'nocut'＝「自動去背」關閉；'global-off'＝左側光源選「關閉」。 */
+function importShadowToggleState(key, part) {
+  if (!isImportShadowFieldKey(key) || !isUsableImageValue(part)) return '';
+  var asset = importShadowAssetForCanvasValue(part);
+  if (!asset || importAssetIsIcon(asset)) return '';
+  if (asset.noCutout) return 'nocut';
+  if (importShadowSettings.angle === 'off') return 'global-off';
+  return asset.shadowOff ? 'off' : 'on';
+}
+function importShadowToggleRowHtml(key, part, imageIndex, ariaLabel) {
+  var state = importShadowToggleState(key, part);
+  if (!state) return '';
+  var on = state === 'on';
+  var locked = state === 'nocut' || state === 'global-off';
+  var title = state === 'nocut' ? '「自動去背」已關閉（保留原圖），不加影子；要加影子請按「編輯」打開自動去背'
+    : state === 'global-off' ? '左側「商品影子」的光源選了「關閉」，所有圖片都不加影子'
+    : on ? '影子開啟中。點一下關閉（保留去背）；同一張圖用到的地方一起關'
+    : '影子已關閉（保留去背）。點一下打開；同一張圖用到的地方一起開';
+  var note = state === 'nocut' ? '自動去背已關閉' : state === 'global-off' ? '左側光源已關閉' : '';
+  return '<div class="import-shadow-row" data-key="' + esc(key) + '" data-image-index="' + imageIndex + '">' +
+    '<span class="import-image-tool-label">影子</span>' +
+    '<button type="button" class="if-btn import-shadow-toggle' + (on ? ' is-on' : '') + '" data-key="' + esc(key) + '" data-act="shadow-toggle" data-image-index="' + imageIndex + '"' +
+      ' aria-pressed="' + (on ? 'true' : 'false') + '"' + (locked ? ' disabled' : '') +
+      ' title="' + esc(title) + '" aria-label="' + esc(String(ariaLabel || '') + ' 影子') + '">' + (on ? '開' : '關') + '</button>' +
+    (note ? '<span class="import-shadow-note">' + esc(note) + '</span>' : '') +
+  '</div>';
+}
+function importShadowToolColumns() {
+  return (typeof isPreviewAllCanvasActive === 'function' && isPreviewAllCanvasActive()) ? (previewAllColumns || []) : (currentImportColumns || []);
+}
+/* 素材狀態變了（開關、自動去背、左側光源）就地更新每一列，不重建帶 Base64 的整張工具卡。 */
+function refreshImportShadowToggles() {
+  var columns = importShadowToolColumns();
+  document.querySelectorAll('#import-block-tools .import-image-tool-row[data-key]').forEach(function (row) {
+    var card = row.closest('.import-band-tool-col[data-col]');
+    var col = card && columns[Number(card.getAttribute('data-col'))];
+    var key = row.getAttribute('data-key');
+    var imageIndex = Number(row.getAttribute('data-image-index'));
+    var existing = null;
+    for (var sib = row.nextElementSibling; sib && !sib.classList.contains('import-image-tool-row'); sib = sib.nextElementSibling) {
+      if (sib.classList.contains('import-shadow-row')) { existing = sib; break; }
+    }
+    var part = col && col.data && isFinite(imageIndex) ? (splitImageList(col.data[key] || '')[imageIndex] || '') : '';
+    var labelEl = row.querySelector('.import-image-tool-label');
+    var html = part ? importShadowToggleRowHtml(key, part, imageIndex, labelEl ? labelEl.textContent : key) : '';
+    if (!html) { if (existing) existing.remove(); return; }
+    var holder = document.createElement('div');
+    holder.innerHTML = html;
+    var fresh = holder.firstChild;
+    if (existing) {
+      if (existing.outerHTML !== fresh.outerHTML) existing.replaceWith(fresh);
+      return;
+    }
+    var anchor = row.nextElementSibling && row.nextElementSibling.classList.contains('import-logo-bg-row') ? row.nextElementSibling : row;
+    anchor.insertAdjacentElement('afterend', fresh);
+  });
+}
+function toggleImportImageShadow(col, key, imageIndex) {
+  if (!col || !col.data) return;
+  var part = splitImageList(col.data[key] || '')[imageIndex] || '';
+  var state = importShadowToggleState(key, part);
+  if (state !== 'on' && state !== 'off') return;
+  var asset = importShadowAssetForCanvasValue(part);
+  var turnOff = state === 'on';
+  var names = imageAssetNamesForUrl(part);
+  (uploadedImages || []).forEach(function (img) {
+    if (!img) return;
+    var name = String(img.name || '').trim().toLowerCase();
+    if (img !== asset && !(asset.baseUrl && img.baseUrl === asset.baseUrl) && !(name && names.indexOf(name) !== -1)) return;
+    if (turnOff) img.shadowOff = true; else delete img.shadowOff;
+  });
+  refreshImportShadowToggles();
+  var log = document.getElementById('import-log');
+  if (log) log.innerHTML = '<span class="ok">' + lineIcon('done') + ' ' +
+    (turnOff ? '已關閉這張圖的影子（保留去背）' : '已打開這張圖的影子') + '</span>';
+  scheduleImportShadowReapply(true);
+}
+/* 工具卡會被就地更新（refreshImportShadowToggles），開關按鈕用委派處理；
+   工具卡本身綁在 .if-btn 的 handleImportImageAction 收到 'shadow-toggle' 時不做事，避免切兩次。 */
+document.addEventListener('click', function (e) {
+  var btn = e.target && e.target.closest ? e.target.closest('#import-block-tools .import-shadow-toggle') : null;
+  if (!btn || btn.disabled) return;
+  var card = btn.closest('.import-band-tool-col[data-col]');
+  var col = card && importShadowToolColumns()[Number(card.getAttribute('data-col'))];
+  toggleImportImageShadow(col, btn.getAttribute('data-key'), Number(btn.getAttribute('data-image-index')));
+});
 function handleImportImageAction(idx, key, act, imageIndex, ctxName) {
   if (act === 'field-up') {
     moveImportImageField(idx, key, -1, ctxName);
@@ -18813,6 +18950,8 @@ function openImportFieldImageEditor(idx, fieldKey, imageIndex, ctxName) {
         updateRenderedImageField(ctxName, usage.idx, usage.key);
       });
       updateVisibleImageThumbnails(oldUrl, rawNewUrl);
+      /* 「自動去背」開關可能改了，右側影子開關跟著更新 */
+      refreshImportShadowToggles();
       canvasCtx(ctxName).afterChange();
       var log = document.getElementById('import-log');
       if (log && ctxName === 'import') log.innerHTML = '<span class="ok">' + lineIcon('done') + ' 已套用圖片編輯結果' +
@@ -23022,7 +23161,7 @@ function buildImportColumnTools(col, idx, ctxName, env) {
               '<button type="button" class="if-btn danger" data-key="' + esc(toolDef.key) + '" data-act="del" data-image-index="' + imageIndex + '"' + (part ? '' : ' disabled') +
                 ' title="刪除這張圖片" aria-label="' + esc(toolDef.label + ' ' + partLabel + ' 刪除') + '">' + lineIcon('close') + ' 刪除</button>' +
             '</div>' +
-          '</div>' + logoBgHtml;
+          '</div>' + logoBgHtml + (usable ? importShadowToggleRowHtml(toolDef.key, part, imageIndex, toolDef.label + ' ' + partLabel) : '');
         }).join('');
         return '<div class="import-image-tool-group">' +
           '<div class="import-image-tool-group-head">' +
