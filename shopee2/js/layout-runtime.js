@@ -1455,8 +1455,12 @@
         (fn.indexOf('方') !== -1 || fnLow.indexOf('search_image') !== -1 || fnLow.indexOf('searchicon') !== -1);
       /* ddcard：檔名含 ddcard */
       var isDDCard = fnLow.indexOf('ddcard') !== -1;
-      /* 方 Logo 系列：不依「橫 Logo」文字判斷，而是針對實際上傳圖片比例做 fit。 */
-      var isSquareLogoLayout = (fn.indexOf('方') !== -1);
+      /* 方 Logo 系列：不依「橫 Logo」文字判斷，而是針對實際上傳圖片比例做 fit。
+         SBA_PC：.logo範圍只有 80×80 的小方塊（跟「方」系列一樣是單一方形徽章尺寸），
+         但檔名沒有「方」字、卻含有 "sba" 會被上面的 _leftAlignNames 判成橫式並排，
+         導致多張 LOGO 被硬塞進 80px 寬裡、縮到看不清楚。這裡額外用檔名歸類，讓
+         SBA_PC 和「方」系列走同一條單張置中 fit 邏輯。 */
+      var isSquareLogoLayout = (fn.indexOf('方') !== -1) || /^sba_pc(\.|$)/i.test(fnLow);
 
       var logos = [];
       if (e.data.type === 'bn-logos') logos = e.data.logos || [];
