@@ -8033,8 +8033,8 @@ body.tutorial-msbn #canvas-area{min-height:100vh;overflow:visible;}
 <!-- 試算表、截圖、ZIP 與輸出字型依功能首次使用時才載入。 -->
 <script src="JS/dependency-loader.js?v=20261113-newboda1"></script>
 <script src="JS/render-config.js"></script>
-<script src="core/core-engine.js?v=blocks-9ff8797e3e9c7412"></script>
-<script src="core/schema-renderer.js?v=20261203-capture-clean"></script>
+<script src="core/core-engine.js?v=blocks-3ec52f540c9f0281"></script>
+<script src="core/schema-renderer.js?v=20261211-badge5"></script>
 <script src="shadow-module/shadow-plugin.js?v=20261019-shadow3"></script>
 <script src="JS/image-layout.js?v=20261118-fill7"></script>
 <script src="JS/editor-plugin.js?v=20261209-shadow-toggle"></script>
@@ -8052,9 +8052,10 @@ function normalizeWorkOrderCircleLimits(value) {
     value.forEach(normalizeWorkOrderCircleLimits);
     return value;
   }
+  /* 副區、MSBN 的圓標統一限 5 字（3合1表也已全數改回 5 字）。 */
   if (value.type === '圓標') {
-    value.limit = 7;
-    value.hint = '限7字';
+    value.limit = 5;
+    value.hint = '限5字';
   }
   Object.keys(value).forEach(function (key) {
     if (key !== 'type') normalizeWorkOrderCircleLimits(value[key]);
@@ -9195,6 +9196,18 @@ function buildCanonicalFieldContract(layoutWs) {
       locked: !!((binding.sourceLocked && binding.sourceFill !== 'FFD9EAD3') || staticDefault),
       targetKey: ''
     };
+    /* 圓標統一限 5 字：母版公式若不是 5 字（舊母版的 7 字），不沿用母版公式，
+       改由系統依 limit=5 產生資料驗證與檢核欄，避免匯出的工單仍可填到 7 字。 */
+    if (field.type === '圓標') {
+      if (field.masterLimit !== 5) {
+        field.masterCheckFormula = '';
+        field.masterCheckResult = '';
+        field.masterValidation = null;
+      }
+      field.masterLimit = 5;
+      field.limit = 5;
+      field.hint = '限5字';
+    }
     var fileEntry = contract.byFile[binding.file] || (contract.byFile[binding.file] = { kind: binding.kind, columns: {} });
     var groupKey = binding.groupCol != null ? binding.groupCol : binding.fieldCol;
     (fileEntry.columns[groupKey] = fileEntry.columns[groupKey] || []).push(field);
@@ -9877,8 +9890,8 @@ function exportWorkOrderXlsx(exportOptions) {
       result: field.masterCheckResult || '待填'
     };
     checkCell.font = { name: 'Arial', size: 9, color: { argb: COLORS.black } };
-    /* 檢核邏輯以母版公式為唯一來源；顯示「限5字」但可到 7 字的圓標等
-       特例會由 masterLimit=7 保留，不會再從提示文字誤讀為 5。 */
+    /* 檢核邏輯以母版公式為唯一來源（masterLimit 由公式讀出）。
+       圓標例外：統一限 5 字，母版若仍是舊的 7 字公式，會在 buildCanonicalFieldContract 改用系統 5 字檢核。 */
     if (!field.locked && field.masterLimit != null) {
       var limit = Number(field.masterLimit);
       inputCell.dataValidation = {
@@ -24279,8 +24292,9 @@ function normalizeCanvasTextBreaks(text, col, key, sourceType) {
     var totalUnits = chars.reduce(function (sum, ch) {
       return sum + (/^[\x00-\x7f]$/.test(ch) ? 0.5 : 1);
     }, 0);
-    /* 圓標沿用原始版配的斷行節奏：4 個中文字固定 2+2；5～7 字為
-       3+2、3+3、4+3。其他短字串維持單行。 */
+    /* 圓標限 5 字，沿用原始版配的斷行節奏：4 個中文字固定 2+2；5 字為 3+2。
+       其他短字串維持單行。超過 5 字的舊資料不刪字（由畫布框紅提示修改），
+       修改前仍依 6 字 3+3、7 字 4+3 斷行，避免折成三行。 */
     var hasAscii = chars.some(function (ch) { return /^[\x00-\x7f]$/.test(ch); });
     var isFourFullWidthChars = chars.length === 4 && totalUnits >= 3.5;
     /* 含英數、合計剛好 4 單位（例如「狂降62折」＝1+1+0.5+0.5+1）也視為 4 個字，
@@ -24432,6 +24446,8 @@ function collectImportTextLimitIssues() {
       issue.label = (field && field.label) || key;
       issue.blockName = (def && def.name) || col.blockId;
       issue.message = importTextLimitMessage(issue);
+      /* 圓標只在畫布上框紅提示（與 MSBN 警語等同一套紅框＋提示泡泡），不列進右側工具列的清單。 */
+      issue.isBadge = isCanvasBadgeTextField(col, key);
       issues.push(issue);
     });
   });
@@ -24460,6 +24476,8 @@ function focusImportTextLimitIssue(issue, navigateToResource) {
 function updateImportTextLimitNotice(issues) {
   var bar = document.getElementById('import-dl-bar');
   var notice = document.getElementById('import-text-limit-notice');
+  /* 圓標超過字數只框在圓標上，右側工具列不另外列出。 */
+  issues = (issues || []).filter(function (issue) { return !issue.isBadge; });
   if (!issues.length) { if (notice) notice.remove(); return; }
   if (!bar) return;
   if (!notice) {
@@ -24507,14 +24525,17 @@ function refreshImportTextLimitMarks() {
     var box = issue.el.parentElement && issue.el.parentElement !== issue.el.closest('[data-bn-schema-id]')
       ? issue.el.parentElement : issue.el;
     box.classList.add('bn-text-over-limit');
-    /* 失焦時只顯示符合版位上限的文字；原始完整內容仍留在可編輯欄位，點進去就能修改。 */
-    var visibleText = fitCanvasText(issue.el, readEditableText(issue.el), currentImportColumns[issue.idx], issue.key);
-    issue.el.setAttribute('data-bn-limit-visible-text', visibleText);
-    var visibleColor = window.getComputedStyle ? window.getComputedStyle(issue.el).color : '';
-    if (visibleColor && issue.el.style && issue.el.style.setProperty) {
-      issue.el.style.setProperty('--bn-limit-visible-color', visibleColor);
+    /* 失焦時只顯示符合版位上限的文字；原始完整內容仍留在可編輯欄位，點進去就能修改。
+       圓標例外：已經框紅並有提示泡泡，失焦時也照實顯示全部的字，多出來的字不隱藏。 */
+    if (!issue.isBadge) {
+      var visibleText = fitCanvasText(issue.el, readEditableText(issue.el), currentImportColumns[issue.idx], issue.key);
+      issue.el.setAttribute('data-bn-limit-visible-text', visibleText);
+      var visibleColor = window.getComputedStyle ? window.getComputedStyle(issue.el).color : '';
+      if (visibleColor && issue.el.style && issue.el.style.setProperty) {
+        issue.el.style.setProperty('--bn-limit-visible-color', visibleColor);
+      }
+      issue.el.classList.add('bn-text-over-limit-hidden');
     }
-    issue.el.classList.add('bn-text-over-limit-hidden');
     var pos = importTextOffsetWithin(box, strip);
     if (!pos) return;
     var bubble = document.createElement('div');
@@ -24523,6 +24544,11 @@ function refreshImportTextLimitMarks() {
     bubble.style.left = pos.x + 'px';
     bubble.style.top = (pos.y + box.offsetHeight) + 'px';
     layer.appendChild(bubble);
+    /* 欄位貼齊版位右緣（例如右側圓標）時，提示泡泡往左收，不超出畫布被切掉。 */
+    var stripWidth = strip.clientWidth || strip.offsetWidth || 0;
+    if (stripWidth && pos.x + bubble.offsetWidth > stripWidth) {
+      bubble.style.left = Math.max(0, stripWidth - bubble.offsetWidth) + 'px';
+    }
   });
   updateImportTextLimitNotice(issues);
   return issues;
@@ -24532,6 +24558,32 @@ function scheduleImportTextLimitMarks() {
   clearTimeout(_importTextLimitTimer);
   _importTextLimitTimer = setTimeout(refreshImportTextLimitMarks, 120);
 }
+
+/* ── 版位不跟著游標捲動 ──
+   版位根節點（data-bn-schema-id）與外層格子（.imp-slot 等）都是 overflow:hidden 的裁切框，
+   但瀏覽器為了讓游標保持可見，仍會捲動 overflow:hidden 的元素：圓標／品名的字貼齊版位邊緣時
+   在字尾打空白（或聚焦、方向鍵把游標移到框外），整個版位內容就被往左／往上推幾 px，看起來像版位位移。
+   這些裁切框本來就不該捲動，被捲動就立刻歸零；scroll 事件在畫面重繪前觸發，不會閃，也不影響輸出圖片。
+   只處理版位本身、版位內部，以及直接包住版位的裁切框；可捲動的畫布區（overflow:auto）不受影響。 */
+(function lockCanvasClipScroll() {
+  function isClipOverflow(el) {
+    var cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
+    if (!cs) return false;
+    return /^(?:hidden|clip)$/.test(cs.overflowX) || /^(?:hidden|clip)$/.test(cs.overflowY);
+  }
+  function guardsCanvasBlock(el) {
+    if (el.closest('[data-bn-schema-id]')) return true;
+    /* 外層裁切框：只認「緊貼著包住版位」的那幾層（格子本身），不碰更外圍的大容器。 */
+    return !!el.querySelector(':scope > [data-bn-schema-id], :scope > * > [data-bn-schema-id], :scope > * > * > [data-bn-schema-id]');
+  }
+  document.addEventListener('scroll', function (event) {
+    var el = event.target;
+    if (!el || el.nodeType !== 1 || (!el.scrollLeft && !el.scrollTop)) return;
+    if (!guardsCanvasBlock(el) || !isClipOverflow(el)) return;
+    el.scrollLeft = 0;
+    el.scrollTop = 0;
+  }, true);
+})();
 
 /* 畫布文字套用字數規則的唯一入口：有每排字數的欄位先重新排版再截掉超過排數的部分；
    沒有每排字數的欄位只看總字數。 */
@@ -24609,6 +24661,34 @@ function truncateImportCanvasText(text, limit, lineLimit) {
     return false;
   });
   return outLines.join('\n');
+}
+
+/* 圓標手打字的上限：比對輸入前（before）與輸入後（after），找出這次新增的那段字；
+   若它讓圓標超過上限、而且比原本更長，就只留下還放得下的字。
+   回傳 { text, caret }（caret 為修正後游標的字元位置）；不需修正時回傳 null。
+   工單匯入時本來就超過的圓標不會被刪字（只框紅提示），這裡只擋「再變長」。 */
+function trimCanvasBadgeInsertion(before, after, limit) {
+  if (limit == null) return null;
+  before = String(before == null ? '' : before);
+  after = String(after == null ? '' : after);
+  var afterUnits = importCanvasTextUnits(after);
+  if (afterUnits <= limit || afterUnits <= importCanvasTextUnits(before)) return null;
+  var a = Array.from(before);
+  var b = Array.from(after);
+  var prefix = 0;
+  while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix++;
+  var suffix = 0;
+  while (suffix < a.length - prefix && suffix < b.length - prefix &&
+         a[a.length - 1 - suffix] === b[b.length - 1 - suffix]) suffix++;
+  var head = a.slice(0, prefix).join('');
+  var removed = a.slice(prefix, a.length - suffix).join('');
+  var tail = a.slice(a.length - suffix).join('');
+  var inserted = b.slice(prefix, b.length - suffix).join('').replace(/\n/g, '');
+  var available = Math.max(0, limit - importCanvasTextUnits(head + tail));
+  var allowed = truncateImportCanvasText(inserted, available, null);
+  /* 一個字都放不下：維持輸入前的樣子（連被選取要取代的字也不刪）。 */
+  if (!allowed) return { text: before, caret: (head + removed).length };
+  return { text: head + allowed + tail, caret: (head + allowed).length };
 }
 
 function importCanvasSelectionText(el) {
@@ -24767,6 +24847,10 @@ function bindCanvasEditable(mountEl, col, idx, ctxName) {
       if (/^(delete|history|format)/i.test(inputType)) return;
       var incoming = event.data;
       if (incoming == null && inputType === 'insertParagraph') incoming = '\n';
+      /* 圓標：拖曳進來或自動校正替換的文字（data 為空、內容在 dataTransfer）一樣受字數上限限制。 */
+      if (incoming == null && event.dataTransfer && isCanvasBadgeTextField(col, key)) {
+        incoming = event.dataTransfer.getData('text/plain');
+      }
       if (incoming == null) return;
       var current = readEditableText(el);
       var selected = importCanvasSelectionText(el);
@@ -24827,6 +24911,32 @@ function bindCanvasEditable(mountEl, col, idx, ctxName) {
       selection.addRange(range);
       el.dispatchEvent(new Event('input', { bubbles: true }));
     });
+    /* 圓標手打字超過上限就打不進去。一般打字由上面的 beforeinput 擋下；
+       中文輸入法（注音、拼音）選字是 composition，瀏覽器不讓程式取消，
+       所以在選字送出後檢查：讓圓標超過上限的那段新字只留下還放得下的部分。 */
+    if (isCanvasBadgeTextField(col, key)) {
+      var badgeCompositionBefore = null;
+      var badgeComposing = false;
+      el.addEventListener('compositionstart', function () {
+        badgeComposing = true;
+        if (badgeCompositionBefore == null) badgeCompositionBefore = readEditableText(el);
+      });
+      el.addEventListener('compositionend', function () {
+        badgeComposing = false;
+        /* 等這次選字的事件全部跑完（各瀏覽器的 input／compositionend 先後不同）再檢查。 */
+        setTimeout(function () {
+          var before = badgeCompositionBefore;
+          if (badgeComposing || before == null) return;
+          badgeCompositionBefore = null;
+          if (!el.isConnected || !canvasTextRulesEnabled(ctxName)) return;
+          var fixed = trimCanvasBadgeInsertion(before, readEditableText(el), importCanvasTextTotalLimit(col, key));
+          if (!fixed) return;
+          el.textContent = fixed.text;
+          placeEditableCaretAtRawOffset(el, fixed.caret);
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        }, 0);
+      });
+    }
     el.addEventListener('input', function () {
       var rawText = readEditableText(el);
       var text = normalizeCanvasTextBreaks(rawText, col, key, 'edit');
@@ -27875,7 +27985,7 @@ var MSBN_FIELD_HINTS = {
   '內文': '內文文字',
   '文案': '文案文字',
   '項目文字': '項目文字',
-  '圓標': '圓標07字內',
+  '圓標': '圓標05字內',
   'CTA': '逛逛去',
   '簽名小字': '每行限5字',
   '代言人小字': '代言人小字8字內'

@@ -60,7 +60,8 @@
   var CONFIG = {
     textVerticalCorrection: { promo: 0, name: 0, warn: 0, badgeText: 0, ctaText: -3, logoText: 0, twoLineText: 4 },
     letterSpacing: { promo: 0, name: 0, warn: 0, badgeText: 0, ctaText: 0, logoText: 0 },
-    /* 7 字圓標固定最多兩行：四字那一行保留足夠寬度，不讓瀏覽器再折出第三行。 */
+    /* 圓標固定最多兩行（限 5 字，3＋2）。寬度仍保留到一行四字，
+       讓尚未改字的舊 6～7 字圓標在提示修正前也不會被瀏覽器折出第三行。 */
     badge: { maxWidth: 112, lineHeight: 53 },
     /* 特定文字的行距覆寫（數字＝倍數，1 就是貼在一起）。
        代言人／簽名小字本來是 1.667，兩行之間太開，這裡壓緊一點。 */
@@ -2701,9 +2702,11 @@
       if (seen[key]) return;
       seen[key] = true;
       var lineMaxLength = null;
+      /* 副區、MSBN 的圓標統一限 5 字（中文算 1、英數算 0.5）。
+         舊工單／暫存裡超過 5 字的圓標不刪字：保留原字，由匯入畫布框紅提示使用者自己改。 */
       if (type === 'text' && /圓標/.test(String(label || ''))) {
-        maxLength = 7;
-        designText = String(designText == null ? '' : designText).replace(/5字內/g, '7字內');
+        maxLength = 5;
+        designText = String(designText == null ? '' : designText).replace(/(?:6|7)字內/g, '5字內');
       }
       /* 副區 C／D 系列的字數契約由版位編號決定：一般版位與 C4／D4
          的兩排品名、警語限制不同。這裡是匯入畫布與 renderer 的共同入口，

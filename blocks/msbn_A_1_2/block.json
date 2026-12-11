@@ -146,7 +146,7 @@
       "field": "badge",
       "fieldLabel": "圓標文字",
       "default": "圓標文字",
-      "maxLength": 6,
+      "maxLength": 5,
       "whiteSpace": "normal",
       "width": 80,
       "_boxLeft": 36.0,
