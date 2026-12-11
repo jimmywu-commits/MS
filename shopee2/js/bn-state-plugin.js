@@ -485,8 +485,24 @@
   }
 
   function clone(obj){
-    try{ return JSON.parse(JSON.stringify(obj)); }
-    catch(_){ return obj; }
+    /* Strings are immutable: retain their references instead of allocating an
+       entire serialized copy of every original / cropped image on each save. */
+    function copy(value, seen){
+      if(typeof value === 'function' || typeof value === 'symbol') return undefined;
+      if(typeof value === 'number' && !isFinite(value)) return null;
+      if(!value || typeof value !== 'object') return value;
+      if(value instanceof Date) return value.toJSON();
+      if(seen.has(value)) return seen.get(value);
+      var out = Array.isArray(value) ? new Array(value.length) : {};
+      seen.set(value,out);
+      Object.keys(value).forEach(function(key){
+        var next = copy(value[key],seen);
+        if(next === undefined && !Array.isArray(value)) return;
+        Object.defineProperty(out,key,{value:next === undefined ? null : next,enumerable:true,writable:true,configurable:true});
+      });
+      return out;
+    }
+    return copy(obj,new WeakMap());
   }
 
   /* 數字版位 id 只在目前瀏覽器的 bn-layouts 內有效；跨電腦、無痕模式、
