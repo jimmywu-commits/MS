@@ -379,9 +379,9 @@ html, body { height: 100%; background: var(--bg0); color: var(--text);
 #cp-hex-row {
   display: flex; align-items: center; gap: 7px; margin-bottom: 10px;
 }
-#cp-hex-label { font-size: 10px; color: #687090; flex-shrink: 0; }
+#cp-hex-label { display: block; font-size: 10px; color: #687090; margin-bottom: 4px; }
 #cp-hex-input {
-  flex: 1; background: #1a1e2b; border: 1px solid #252b3d;
+  flex: 1; min-width: 0; background: #1a1e2b; border: 1px solid #252b3d;
   border-radius: 5px; color: #dde3f0; font-size: 12px;
   padding: 5px 8px; outline: none; font-family: monospace;
   transition: border-color .12s;
@@ -1018,8 +1018,8 @@ html.bn-standalone #_bn_save_bar{display:flex!important;}
 
 <!-- 浮動色票面板 -->
 <div id="cp-panel">
+  <div id="cp-hex-label">色碼</div>
   <div id="cp-hex-row">
-    <span id="cp-hex-label">色碼</span>
     <input id="cp-hex-input" maxlength="7" placeholder="#ffffff">
     <input type="color" id="cp-native">
     <button id="cp-eyedrop" title="吸取螢幕顏色" style="background:none;border:1px solid #2e3347;border-radius:5px;color:#8b9dbf;cursor:pointer;padding:2px 6px;font-size:13px;flex-shrink:0">💉</button>
