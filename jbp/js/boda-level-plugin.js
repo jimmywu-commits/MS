@@ -16,15 +16,15 @@
 
   /* 等級表（與 BODA index.html 的 LEVELS 同一份 id／名稱／MSBN 張數）。 */
   var LEVELS = [
-    { id: 'brand_star_mega',    label: '大促 Brand star',      msbnMax: 8 },
-    { id: 'brand_star_mega_zj', label: '大促 Brand star 資交', msbnMax: 4 },
+    { id: 'brand_star_mega',    label: '大促 Brand star',      msbnMax: 16 },
+    { id: 'brand_star_mega_zj', label: '大促 Brand star 資交', msbnMax: 12 },
     { id: 'ad_multi',           label: 'AD單買(多店活動)',     msbnMax: 8 },
     { id: 'ad_single',          label: 'AD單買(單店活動)',     msbnMax: 8 },
     { id: 'ad_bn_only',         label: 'AD單買(BN Only)',      msbnMax: 0 },
-    { id: 'bod_a_plus',         label: 'A BOD+',               msbnMax: 8 },
-    { id: 'bod_a',              label: 'A BOD',                msbnMax: 8 },
-    { id: 'bod_a_plus_zj',      label: 'A BOD+(資交)',         msbnMax: 0 },
-    { id: 'bod_a_zj',           label: 'A BOD(資交)',          msbnMax: 0 },
+    { id: 'bod_a_plus',         label: 'A BOD+',               msbnMax: 16 },
+    { id: 'bod_a',              label: 'A BOD',                msbnMax: 16 },
+    { id: 'bod_a_plus_zj',      label: 'A BOD+(資交)',         msbnMax: 8 },
+    { id: 'bod_a_zj',           label: 'A BOD(資交)',          msbnMax: 8 },
     { id: 'jbp_multi',          label: 'B級 JBP(多店活動)',     msbnMax: 3 }
   ];
   /* 舊版等級 id（本機暫存）對應到新等級；沒列到的退回預設等級。 */

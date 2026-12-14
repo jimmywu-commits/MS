@@ -27875,20 +27875,21 @@ if (!state.msbn) state.msbn = []; /* MSBN 區（接在副區下方），舊的�
 /* ── 等級：決定 MSBN 區可放幾顆 ────────────────────────────
    下拉在左側素材庫（標題/說明 與 頁簽 之間），選擇會記在本機。 */
 /* 等級表（2026-11-09 更新）：label＝工單總覽的包套名稱。
-   guarantee 三大保障、subarea 副區、msbnMax 基本 MSBN、bottom 吸底（張／組／檔），
-   決定「活動頁資源」要呈現幾張；extraMsbn 是額外可廠商自製的 MSBN（不由本工具製作，只供參考）。
+   guarantee 三大保障、subarea 副區、msbnMax MSBN、bottom 吸底（張／組／檔），
+   決定「活動頁資源」要呈現幾張。
+   2026-12-14：原本的「額外可廠商自製 MSBN」（extraMsbn）併入 msbnMax，全部由本工具製作，extraMsbn 一律 0。
    表格裡的「-」一律寫 0。曝光資源（boda-level-plugin.js）也有一份同樣 id 的清單，改這裡要一起改。 */
 var LEVELS = [
-  { id: 'brand_star_mega',    label: '大促 Brand star',      guarantee: 1, subarea: 1, msbnMax: 8, extraMsbn: 8, bottom: 1 },
-  { id: 'brand_star_mega_zj', label: '大促 Brand star 資交', guarantee: 1, subarea: 1, msbnMax: 4, extraMsbn: 8, bottom: 1 },
+  { id: 'brand_star_mega',    label: '大促 Brand star',      guarantee: 1, subarea: 1, msbnMax: 16, extraMsbn: 0, bottom: 1 },
+  { id: 'brand_star_mega_zj', label: '大促 Brand star 資交', guarantee: 1, subarea: 1, msbnMax: 12, extraMsbn: 0, bottom: 1 },
   { id: 'ad_multi',           label: 'AD單買(多店活動)',     guarantee: 1, subarea: 1, msbnMax: 8, extraMsbn: 0, bottom: 1 },
   /* 單店活動：內容與數量和多店活動完全相同，只是多一個等級選項。 */
   { id: 'ad_single',          label: 'AD單買(單店活動)',     guarantee: 1, subarea: 1, msbnMax: 8, extraMsbn: 0, bottom: 1 },
   { id: 'ad_bn_only',         label: 'AD單買(BN Only)',      guarantee: 0, subarea: 0, msbnMax: 0, extraMsbn: 0, bottom: 0 },
-  { id: 'bod_a_plus',         label: 'A BOD+',               guarantee: 1, subarea: 1, msbnMax: 8, extraMsbn: 8, bottom: 1 },
-  { id: 'bod_a',              label: 'A BOD',                guarantee: 1, subarea: 1, msbnMax: 8, extraMsbn: 8, bottom: 1 },
-  { id: 'bod_a_plus_zj',      label: 'A BOD+(資交)',         guarantee: 0, subarea: 0, msbnMax: 0, extraMsbn: 8, bottom: 1 },
-  { id: 'bod_a_zj',           label: 'A BOD(資交)',          guarantee: 0, subarea: 0, msbnMax: 0, extraMsbn: 8, bottom: 1 },
+  { id: 'bod_a_plus',         label: 'A BOD+',               guarantee: 1, subarea: 1, msbnMax: 16, extraMsbn: 0, bottom: 1 },
+  { id: 'bod_a',              label: 'A BOD',                guarantee: 1, subarea: 1, msbnMax: 16, extraMsbn: 0, bottom: 1 },
+  { id: 'bod_a_plus_zj',      label: 'A BOD+(資交)',         guarantee: 0, subarea: 0, msbnMax: 8, extraMsbn: 0, bottom: 1 },
+  { id: 'bod_a_zj',           label: 'A BOD(資交)',          guarantee: 0, subarea: 0, msbnMax: 8, extraMsbn: 0, bottom: 1 },
   { id: 'jbp_multi',          label: 'B級 JBP(多店活動)',     guarantee: 1, subarea: 1, msbnMax: 3, extraMsbn: 0, bottom: 1 }
 ];
 var LEVEL_KEY = 'wo_level_v1';
