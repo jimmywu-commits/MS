@@ -422,7 +422,7 @@
     function logoZoomSyncGroup(id){
       var layout = getLayoutById(id) || {};
       var name = String(layout.file || layout.name || '');
-      return /首頁logo牆|campaign[ _-]*card/i.test(name) ? 'homewall-campaign' : 'general';
+      return /首頁logo牆|campaign[ _-]*card|ar_logo/i.test(name) ? 'homewall-campaign' : 'general';
     }
     function productLayoutSyncEligible(id){
       var layout = getLayoutById(id) || {};
