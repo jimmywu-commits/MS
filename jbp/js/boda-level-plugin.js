@@ -19,6 +19,7 @@
     { id: 'brand_star_mega',    label: '大促 Brand star',      msbnMax: 8 },
     { id: 'brand_star_mega_zj', label: '大促 Brand star 資交', msbnMax: 4 },
     { id: 'ad_multi',           label: 'AD單買(多店活動)',     msbnMax: 8 },
+    { id: 'ad_single',          label: 'AD單買(單店活動)',     msbnMax: 8 },
     { id: 'ad_bn_only',         label: 'AD單買(BN Only)',      msbnMax: 0 },
     { id: 'bod_a_plus',         label: 'A BOD+',               msbnMax: 8 },
     { id: 'bod_a',              label: 'A BOD',                msbnMax: 8 },

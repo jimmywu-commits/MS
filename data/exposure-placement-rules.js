@@ -35,6 +35,7 @@
       { id: 'brand_star_mega', label: '大促 Brand star', checkedColumns: ['K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R'], optionalColumns: ['S', 'U', 'V', 'W', 'X', 'Y'] },
       { id: 'brand_star_mega_zj', label: '大促 Brand star 資交', checkedColumns: ['K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R'], optionalColumns: ['S', 'U', 'V', 'W', 'X', 'Y'] },
       { id: 'ad_multi', label: 'AD單買(多店活動)', checkedColumns: ['K', 'L', 'M', 'N'], optionalColumns: ['P', 'S', 'U', 'V', 'W', 'X', 'Y'] },
+      { id: 'ad_single', label: 'AD單買(單店活動)', checkedColumns: ['K', 'L', 'M', 'N'], optionalColumns: ['P', 'S', 'U', 'V', 'W', 'X', 'Y'] },
       { id: 'ad_bn_only', label: 'AD單買(BN Only)', checkedColumns: ['L', 'M', 'N'], optionalColumns: ['P', 'S', 'U', 'V', 'W', 'X', 'Y'] },
       { id: 'bod_a_plus', label: 'A BOD+', checkedColumns: ['K', 'L', 'M', 'N', 'O', 'P', 'Q', 'S', 'T', 'U'], optionalColumns: ['V', 'W', 'X', 'Y'] },
       { id: 'bod_a', label: 'A BOD', checkedColumns: ['K', 'L', 'M', 'N', 'O', 'P', 'Q', 'S', 'U'], optionalColumns: ['V', 'W', 'X', 'Y'] },

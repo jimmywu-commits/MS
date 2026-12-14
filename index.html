@@ -1923,6 +1923,7 @@ body.tutorial-msbn #canvas-area{min-height:100vh;overflow:visible;}
               <option value="brand_star_mega">大促 Brand star</option>
               <option value="brand_star_mega_zj">大促 Brand star 資交</option>
               <option value="ad_multi">AD單買(多店活動)</option>
+              <option value="ad_single">AD單買(單店活動)</option>
               <option value="ad_bn_only">AD單買(BN Only)</option>
               <option value="bod_a_plus">A BOD+</option>
               <option value="bod_a">A BOD</option>
@@ -12917,7 +12918,8 @@ function workbookLevelIdFromValue(value) {
   var isExchange = normalized.indexOf('資交') !== -1;
   if (normalized.indexOf('brandstar') !== -1) return isExchange ? 'brand_star_mega_zj' : 'brand_star_mega';
   if (normalized.indexOf('ad單買') !== -1 || normalized.indexOf('ad單購') !== -1) {
-    return /bnonly|只有bn|僅bn/.test(normalized) ? 'ad_bn_only' : 'ad_multi';
+    if (/bnonly|只有bn|僅bn/.test(normalized)) return 'ad_bn_only';
+    return normalized.indexOf('單店') !== -1 ? 'ad_single' : 'ad_multi';
   }
   if (/bod\+/.test(normalized) || /bodplus/.test(normalized)) return isExchange ? 'bod_a_plus_zj' : 'bod_a_plus';
   if (normalized.indexOf('bod') !== -1) return isExchange ? 'bod_a_zj' : 'bod_a';
@@ -27880,6 +27882,8 @@ var LEVELS = [
   { id: 'brand_star_mega',    label: '大促 Brand star',      guarantee: 1, subarea: 1, msbnMax: 8, extraMsbn: 8, bottom: 1 },
   { id: 'brand_star_mega_zj', label: '大促 Brand star 資交', guarantee: 1, subarea: 1, msbnMax: 4, extraMsbn: 8, bottom: 1 },
   { id: 'ad_multi',           label: 'AD單買(多店活動)',     guarantee: 1, subarea: 1, msbnMax: 8, extraMsbn: 0, bottom: 1 },
+  /* 單店活動：內容與數量和多店活動完全相同，只是多一個等級選項。 */
+  { id: 'ad_single',          label: 'AD單買(單店活動)',     guarantee: 1, subarea: 1, msbnMax: 8, extraMsbn: 0, bottom: 1 },
   { id: 'ad_bn_only',         label: 'AD單買(BN Only)',      guarantee: 0, subarea: 0, msbnMax: 0, extraMsbn: 0, bottom: 0 },
   { id: 'bod_a_plus',         label: 'A BOD+',               guarantee: 1, subarea: 1, msbnMax: 8, extraMsbn: 8, bottom: 1 },
   { id: 'bod_a',              label: 'A BOD',                guarantee: 1, subarea: 1, msbnMax: 8, extraMsbn: 8, bottom: 1 },
@@ -31503,6 +31507,7 @@ var ACTIVITY_PAGE_RULES = {
   brand_star_mega: 'full',      /* 品牌之星 Brand star 賣版 */
   brand_star_mega_zj: 'full',   /* 品牌之星 Brand star 資交 */
   ad_multi: 'full',             /* AD單買_多店活動 */
+  ad_single: 'full',            /* AD單買_單店活動（同多店活動） */
   ad_bn_only: 'none',           /* AD單買_BN Only */
   bod_a_plus: 'full',           /* 今日旗艦店 BOD+ 賣版 */
   bod_a: 'full',                /* 今日旗艦店 BOD 賣版 */
