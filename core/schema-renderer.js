@@ -938,6 +938,21 @@
       return !best || d < best.d ? { l: t, d: d } : best;
     }, null).l;
   }
+  /* badgeTextLayerForBg 的反向查找：給一個圓標文字層，找出它配對的圓標底色層
+     （用同一套配對邏輯反查，保證跟 badgeTextLayerForBg 判斷的結果一致）。
+     用來讓文字層的「focus 預覽底色」知道要去改哪一個底色圖層。 */
+  function badgeBgLayerForText(textLayer, opts) {
+    var layers = (opts && opts._schemaLayers) || [];
+    var bgCandidates = layers.filter(function (candidate) {
+      return candidate.type === 'circle' && themeRoleOf(candidate, opts && opts._schemaId) === 'badgeBg';
+    });
+    var match = null;
+    bgCandidates.some(function (bg) {
+      if (badgeTextLayerForBg(bg, opts) === textLayer) { match = bg; return true; }
+      return false;
+    });
+    return match;
+  }
   function badgeTextIsCleared(textLayer, data, fieldPrefix) {
     if (!textLayer || !data) return false;
     var key = resolveFieldKey(textLayer, fieldPrefix);
@@ -1413,10 +1428,11 @@
       }
     }
 
-    /* MSBN／副區圓標：文字刪光 → 不畫圓標底色（編輯畫面與下載成品都一樣） */
-    if (isBadgeAutoHideSchema(opts) && layer.type !== 'text' &&
-        themeRoleOf(layer, opts && opts._schemaId) === 'badgeBg' &&
-        badgeTextIsCleared(badgeTextLayerForBg(layer, opts), data, fieldPrefix)) return '';
+    /* 2026-12-14：MSBN／副區圓標文字刪光時，底色不畫出來，但圖層本身仍要保留
+       （改成下面 circle 分支畫一個不接收點擊的「幽靈圓」，標上本來該顯示的顏色），
+       點進圓標文字（focus）時 index.html 會把顏色貼回來當預覽，離開又還沒打字則恢復隱藏——
+       比原本整層完全不渲染更直覺。下載成品與維修頁快照時文字仍是空的，不會觸發 focus，
+       一樣看不到任何顏色，結果與改之前相同。 */
 
     /* hideIfField：例如 LOGO 佔位文字，一旦 logoImg 欄位有值，這層文字就不畫出來 */
     if (layer.hideIfField) {
@@ -1655,11 +1671,16 @@
       };
       colorFieldKey = fallbackColorFields[directColorRole] || null;
     }
-    var directColorEditable = !!(opts && opts.editable && colorFieldKey &&
+    /* 圓標文字刪光：這一顆圓標底色（一律是 circle，見 blocks 檢查）改畫成看不見、
+       不接收點擊的幽靈圓，顏色另外存進 data-badge-autohide-color，見下面 circle 分支。 */
+    var badgeGhostHidden = layer.type === 'circle' && directColorRole === 'badgeBg' &&
+      isBadgeAutoHideSchema(opts) && badgeTextIsCleared(badgeTextLayerForBg(layer, opts), data, fieldPrefix);
+    var directColorEditable = !badgeGhostHidden && !!(opts && opts.editable && colorFieldKey &&
       (layer.type === 'circle' || layer.canvasColorEditable ||
        (layer.type === 'rect' && ['bg', 'cardBg', 'cardBgA23Left', 'cardBgA23Right',
         'promoBg', 'badgeBg', 'ctaBg'].indexOf(directColorRole) !== -1)));
     var renderedColorValue = null;
+    var badgeGhostColor = null;
 
     if (layer.type === 'image') {
       var rawUrl = layer.fixedImage ? null : (fieldKey ? data[fieldKey] : null);
@@ -1826,6 +1847,13 @@
         style.push('display:none');
       }
       color = themeColorOf(layer, opts, data, fieldPrefix) || color; /* 全站統一顏色（圓標底／CTA底…）優先 */
+      if (badgeGhostHidden) {
+        /* 不畫出底色，但把本來該顯示的顏色存起來給 index.html 做 focus 預覽用；
+           幽靈圓本身永遠不接收點擊（directColorEditable 已經因為 badgeGhostHidden 算成
+           false，上面那行 pointer-events 已經是 none，這裡不用重複加）。 */
+        badgeGhostColor = color || '';
+        color = '';
+      }
       renderedColorValue = color || '';
       if (color) style.push('background-color:' + color);
       if (layer.border) style.push('border:' + layer.border);
@@ -2002,9 +2030,19 @@
             'pointer-events:auto'
           ]
       };
-      /* MSBN／副區圓標文字刪光：內層顯示「＋」（CSS :empty::before），點下去就能重新打字 */
-      if (!emptyFieldButtons && isBadgeAutoHideSchema(opts) && directColorRole === 'badgeText' && badgeTextIsCleared(layer, data, fieldPrefix)) {
-        editableTextInner.attrs += ' data-bn-badge-plus="1" title="點擊輸入圓標文字"';
+      /* MSBN／副區圓標文字刪光：
+         - 維修頁（!emptyFieldButtons）內層顯示「＋」（CSS :empty::before），點下去就能重新打字；
+           匯入工單頁用的是另一套通用的藍色「＋」按鈕（bindCanvasEmptyFieldButtons），
+           兩邊外觀不同，但點下去最後都會把焦點交給這個可編輯內層。
+         - 不管哪一頁，只要圓標文字是空的，都標上配對的圓標底色欄位名
+           （跟底色圖層的 data-badge-autohide-circle 用同一個 name，重複群組要套上同一份
+           fieldPrefix，兩邊才能配對到同一顆），讓 index.html 在這個內層 focus 時
+           把底色貼回來當預覽、blur 時（還沒打字就離開）退回去。 */
+      if (isBadgeAutoHideSchema(opts) && directColorRole === 'badgeText' && badgeTextIsCleared(layer, data, fieldPrefix)) {
+        if (!emptyFieldButtons) editableTextInner.attrs += ' data-bn-badge-plus="1" title="點擊輸入圓標文字"';
+        var pairedBadgeBg = badgeBgLayerForText(layer, opts);
+        var pairedBadgeBgKey = pairedBadgeBg ? resolveFieldKey(pairedBadgeBg, fieldPrefix) : null;
+        if (pairedBadgeBgKey) editableTextInner.attrs += ' data-badge-autohide-bg="' + esc(pairedBadgeBgKey) + '"';
       }
       /* 外層不接收滑鼠，避免點擊空白處時把焦點落在不可編輯的容器上；
          內層寬度覆蓋真正文字所需的範圍，實際字面仍由它接收輸入。 */
@@ -2055,6 +2093,12 @@
         ' data-color-label="' + esc(layer.fieldLabel || '色塊') + '"' +
         ' data-color-value="' + esc(renderedColorValue || '') + '"' +
         ' title="點一下直接換色"';
+    }
+    /* 圓標文字刪光的幽靈圓：標上欄位名給配對用，顏色給 focus 時預覽用
+       （見下面圓標文字層的 data-badge-autohide-bg，兩邊用同一個欄位名配對）。 */
+    if (badgeGhostHidden && fieldKey) {
+      attrs += ' data-badge-autohide-circle="' + esc(fieldKey) + '"' +
+        (badgeGhostColor ? ' data-badge-autohide-color="' + esc(badgeGhostColor) + '"' : '');
     }
 
     /* 圖片範圍一律標上自己的欄位 key，不管裡面現在有沒有圖。
@@ -2227,8 +2271,11 @@
 
   /* 曝品／贈品只有一張時的預設空間要避開同編號的圓標：
      在 box 裡找「不壓到圓標底圓」的最大矩形（上／下／左／右四個候選取面積最大）。
-     版位沒有圓標、圓標被隱藏、或圓標根本沒壓到 box 時，原樣回傳 box。 */
-  function boxAvoidingBadge(schema, data, suffix, box) {
+     版位沒有圓標、圓標被隱藏、或圓標根本沒壓到 box 時，原樣回傳 box。
+     2026-12-14：圓標文字被刪光（畫布顯示「＋」）或工單匯入沒填，視同沒有圓標，
+     不避開——把圓標原本佔的空間讓給商品／贈品圖，兩者可以自動置中、放大取得視覺平衡。
+     使用者已經手動調整過的圖片位置／大小不會被這裡改動，只是可移動範圍變大。 */
+  function boxAvoidingBadge(schema, data, suffix, box, opts) {
     var badgeField = 'badgeColor' + (suffix || '');
     var badge = null;
     (schema.layers || []).some(function (l) {
@@ -2237,6 +2284,10 @@
     });
     if (!badge) return box;
     if (badge.optionalColor && String(data && data[badgeField] == null ? '' : data[badgeField]).trim() === '') return box;
+    if (isBadgeAutoHideSchema(opts)) {
+      var badgeTextLayer = badgeTextLayerForBg(badge, opts);
+      if (badgeTextLayer && badgeTextIsCleared(badgeTextLayer, data, null)) return box;
+    }
     var bl = Number(badge.left || 0), bt = Number(badge.top || 0);
     var br = bl + Number(badge.width || 0), bb = bt + Number(badge.height || 0);
     var xl = box.left, xt = box.top, xr = box.left + box.width, xb = box.top + box.height;
@@ -2626,8 +2677,8 @@
           }
           if (partnerLayer && selfFilled && !partnerFilled) {
             var unionBox = unionBoxOfLayers(layer, partnerLayer);
-            /* 預設擺放位置要避開圓標：在聯集裡取不壓到圓標的最大矩形。 */
-            var grownPair = layerWithBox(layer, boxAvoidingBadge(schema, data, pairMatch[2], unionBox));
+            /* 預設擺放位置要避開圓標（圓標文字是空的則不避開）：在聯集裡取不壓到圓標的最大矩形。 */
+            var grownPair = layerWithBox(layer, boxAvoidingBadge(schema, data, pairMatch[2], unionBox, renderOpts));
             /* 放大後的框就是預設空間本身，不能再被方／橫向切換用原本的小框蓋回去 */
             delete grownPair.aspectSource;
             delete grownPair.aspectBoxes;

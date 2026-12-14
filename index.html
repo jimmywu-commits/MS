@@ -32574,7 +32574,8 @@ function pushPromoToColorTool(force) {
   var f = document.getElementById('color-frame');
   if (f) f.addEventListener('load', function () { setTimeout(function () { pushPromoToColorTool(true); }, 600); });
 })();
-/* MSBN 圓標「＋」：空的可編輯欄位聚焦時，瀏覽器不一定把游標放進去（打字沒反應），這裡手動把游標放進欄位裡。 */
+/* MSBN 圓標「＋」（維修頁專用的舊式提示）：空的可編輯欄位聚焦時，瀏覽器不一定把游標放進去
+   （打字沒反應），這裡手動把游標放進欄位裡。 */
 document.addEventListener('focusin', function (e) {
   var el = e.target;
   if (!el || !el.hasAttribute || !el.hasAttribute('data-bn-badge-plus')) return;
@@ -32590,6 +32591,43 @@ document.addEventListener('focusin', function (e) {
     } catch (err) {}
   }, 0);
 });
+/* 2026-12-14：圓標文字刪光後點進去還沒打字，先把圓標底色貼回來當預覽（比完全沒底色直覺，
+   知道這裡是圓標可以打字）。不管是維修頁的「＋」還是匯入工單頁用的藍色＋按鈕
+   （bindCanvasEmptyFieldButtons 點下去都會把焦點交給同一個可編輯內層），只要這個內層
+   帶 data-badge-autohide-bg 就代表圓標文字目前是空的。底色圖層本身是渲染時標成看不見、
+   不接收點擊的幽靈圓（data-badge-autohide-circle），這裡只是借它的顏色、不碰它的其他屬性。 */
+document.addEventListener('focusin', function (e) {
+  var el = e.target;
+  if (!el || !el.getAttribute) return;
+  var bgField = el.getAttribute('data-badge-autohide-bg');
+  if (!bgField) return;
+  try {
+    var schemaRoot = el.closest('[data-bn-schema-id]');
+    var ghost = schemaRoot && schemaRoot.querySelector('[data-badge-autohide-circle="' + cssEscapeAttr(bgField) + '"]');
+    var previewColor = ghost && ghost.getAttribute('data-badge-autohide-color');
+    if (ghost && previewColor) ghost.style.backgroundColor = previewColor;
+  } catch (err) {}
+});
+/* 離開圓標文字時：如果還是空的（還沒打字），把上面借來預覽的底色退回去，
+   維持「圓標文字是空的就不顯示底色」的原本規則；如果打完字了，blur 另一段既有邏輯
+   會整個重畫，幽靈圓會直接消失、換成正常有底色的圓標，不會跑到這裡。 */
+document.addEventListener('focusout', function (e) {
+  var el = e.target;
+  if (!el || !el.getAttribute) return;
+  var bgField = el.getAttribute('data-badge-autohide-bg');
+  if (!bgField) return;
+  setTimeout(function () {
+    try {
+      if (el.isConnected && document.activeElement === el) return;
+      var schemaRoot = el.closest && el.closest('[data-bn-schema-id]');
+      var ghost = schemaRoot && schemaRoot.querySelector('[data-badge-autohide-circle="' + cssEscapeAttr(bgField) + '"]');
+      if (ghost) ghost.style.backgroundColor = '';
+    } catch (err) {}
+  }, 0);
+});
+function cssEscapeAttr(value) {
+  return window.CSS && CSS.escape ? CSS.escape(String(value)) : String(value).replace(/["\\]/g, '\\$&');
+}
 /* 首頁「清除重置」：跟左下「重置」完全一樣（直接按那顆，確認視窗與清除範圍一致） */
 (function () {
   var b = document.getElementById('btn-upload-reset');

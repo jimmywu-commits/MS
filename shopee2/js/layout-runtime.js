@@ -1188,8 +1188,217 @@
     var img = box && box.querySelector('img');
     if(img && img._bnFit) bnLayoutProductImg(img);
   }
+  /* 2026-12-14：LOGO 滾輪縮放／拖曳的共用邏輯，首頁LOGO牆／AR_LOGO／Campaign Card
+     跟一般方／橫單張 LOGO 版位共用同一套（設計座標、遮色裁切、跨版位同比例連動）。 */
+  function _bnLogoZoneEl(){
+    return document.querySelector('.logo範圍') || document.querySelector('.LOGO範圍');
+  }
+  function _bnLogoZoneScale(zoneEl){
+    var dw = zoneEl.offsetWidth || 1;
+    return (zoneEl.getBoundingClientRect().width / dw) || 1;
+  }
+  function _bnTakeOverLogoImg(zoneEl, img){
+    if(img.dataset.manualLayout === '1') return;
+    var S = _bnLogoZoneScale(zoneEl);
+    var zr = zoneEl.getBoundingClientRect();
+    var ir = img.getBoundingClientRect();
+    var w = ir.width / S, h = ir.height / S;
+    img.dataset.manualLayout = '1';
+    img.dataset.ratio = (w && h) ? w / h : 1;
+    img.style.position = 'absolute';
+    img.style.transform = 'none';
+    img.style.width = w + 'px';
+    img.style.height = h + 'px';
+    img.style.maxWidth = 'none';
+    img.style.maxHeight = 'none';
+    img.style.left = ((ir.left - zr.left) / S) + 'px';
+    img.style.top = ((ir.top - zr.top) / S) + 'px';
+  }
+  /* opts.onChange(img) 在每次滾輪／拖曳變動後呼叫，用來回報持久化存檔
+     或廣播給其他版位同步縮放。dataset.bnWheelBound 確保同一個 zone 存活
+     期間只綁定一次（訊息會重複觸發這段程式）。 */
+  function _bnBindLogoZoomDrag(zoneEl, opts){
+    if(zoneEl.dataset.bnWheelBound) return;
+    zoneEl.dataset.bnWheelBound = '1';
+    zoneEl.style.cursor = 'move';
+    zoneEl.addEventListener('wheel', function(e){
+      e.preventDefault();
+      var img = zoneEl.querySelector('img.bn-logo-img');
+      if(!img) return;
+      _bnTakeOverLogoImg(zoneEl, img);
+      var sc = e.deltaY < 0 ? 1.08 : .93;
+      var r = parseFloat(img.dataset.ratio) || 1;
+      var curW = parseFloat(img.style.width) || img.offsetWidth;
+      var curH = parseFloat(img.style.height) || img.offsetHeight;
+      var w = Math.max(10, curW * sc);
+      var ih = w / r;
+      /* 以縮放前的中心點為基準，從中心放大／縮小 */
+      var cx = (parseFloat(img.style.left) || 0) + curW / 2;
+      var cy = (parseFloat(img.style.top) || 0) + curH / 2;
+      img.style.width = w + 'px';
+      img.style.height = ih + 'px';
+      img.style.left = (cx - w/2) + 'px';
+      img.style.top = (cy - ih/2) + 'px';
+      if(opts && opts.onChange) opts.onChange(img);
+    }, {passive: false});
+    zoneEl.addEventListener('mousedown', function(e){
+      if(e.button !== 0) return;
+      var img = zoneEl.querySelector('img.bn-logo-img');
+      if(!img) return;
+      e.preventDefault();
+      _bnTakeOverLogoImg(zoneEl, img);
+      var S = _bnLogoZoneScale(zoneEl);
+      var startX = e.clientX, startY = e.clientY;
+      var startLeft = parseFloat(img.style.left) || 0, startTop = parseFloat(img.style.top) || 0;
+      function onMove(ev){
+        img.style.left = (startLeft + (ev.clientX - startX) / S) + 'px';
+        img.style.top = (startTop + (ev.clientY - startY) / S) + 'px';
+        if(opts && opts.onChange) opts.onChange(img);
+      }
+      function onUp(){
+        window.removeEventListener('mousemove', onMove, true);
+        window.removeEventListener('mouseup', onUp, true);
+      }
+      window.addEventListener('mousemove', onMove, true);
+      window.addEventListener('mouseup', onUp, true);
+    });
+  }
+  /* 把目前 LOGO 的位置大小換算成「佔 logo 範圍的比例」廣播給外層，外層會
+     轉送給其他版位，讓它們依自己的範圍尺寸換算回 px，做到同比例連動縮放／
+     拖曳；换算用比例而非每次的倍率，就算訊息來回多次也不會越疊越大。 */
+  function _bnBroadcastLogoZoomSync(zoneEl, img){
+    try{
+      var S = _bnLogoZoneScale(zoneEl);
+      var zr = zoneEl.getBoundingClientRect();
+      var zw = zr.width / S, zh = zr.height / S;
+      var w = parseFloat(img.style.width) || 0, h = parseFloat(img.style.height) || 0;
+      var l = parseFloat(img.style.left) || 0, t = parseFloat(img.style.top) || 0;
+      if(!(zw > 0 && zh > 0 && w > 0 && h > 0)) return;
+      window.parent.postMessage({
+        type: 'bn-logo-zoom-sync', bnid: getCurrentBnId(),
+        layout: {leftPct: l / zw, topPct: t / zh, widthPct: w / zw, heightPct: h / zh}
+      }, '*');
+    }catch(_){}
+  }
+  /* 「加圓邊和底色」在非 capsuleLayout 版位是把底色＋LOGO 烤成一張圖
+     （bnLogoShownSrc 回傳 lg.plateSrc），滾輪縮放整張圖的話，圓邊底色會
+     跟著被放大變形。改成：底色圓／膠囊用固定尺寸的外框 div（永遠不被縮放，
+     寬高比例與遮色裁切都跟 BNLogoTrim.plate() 的算法對齊），原圖 LOGO 放在
+     外框裡面當內層 img，滾輪縮放／拖曳只動這個內層 img，並以外框為邊界
+     （overflow:hidden）夾住，外框本身的圓形／膠囊形狀、大小都維持固定。 */
+  function _bnLogoPlateActive(lg){
+    /* 跟 bnLogoShownSrc 的 capsuleLayout 判斷同一條規則：首頁LOGO牆／
+       Campaign Card 本來就有膠囊外框（zone 本身就是），不需要再包一層固定外框。 */
+    var capsuleLayout = /首頁logo牆|campaign_card/i.test(fname || '');
+    return !!(lg && lg.plate && lg.plateSrc && !capsuleLayout);
+  }
+  function _bnBuildPlatedLogoWrap(lg, onReady){
+    var wrap = document.createElement('div');
+    wrap.className = 'bn-logo-plate-wrap';
+    wrap.style.cssText = 'position:relative;overflow:hidden;flex-shrink:0;max-width:100%;max-height:100%;';
+    var img = new Image();
+    img.className = 'bn-logo-img';
+    img.style.cssText = 'position:absolute;pointer-events:none;display:block;';
+    img.onload = function(){
+      var w = img.naturalWidth, h = img.naturalHeight;
+      if(!w || !h) return;
+      /* 跟 BNLogoTrim.plate() 同一套 padding／圓角算法，兩邊要一起改。 */
+      var shape = lg.shape === 'horizontal' ? 'horizontal' : 'square';
+      var cw, ch, dx, dy;
+      if(shape === 'horizontal'){
+        var padY = Math.round(h * 0.22);
+        ch = h + padY * 2;
+        var padX = Math.round(ch * 0.42);
+        cw = w + padX * 2;
+        dx = padX; dy = padY;
+      } else {
+        var d = Math.ceil(Math.sqrt(w * w + h * h) * 1.06);
+        cw = ch = d;
+        dx = Math.round((d - w) / 2); dy = Math.round((d - h) / 2);
+      }
+      wrap.style.width = cw + 'px';
+      wrap.style.height = ch + 'px';
+      wrap.style.aspectRatio = cw + ' / ' + ch;
+      /* border-radius 用超大值讓膠囊永遠是半圓端蓋，不管外框實際被 contain
+         縮放成多小，都還是正確的圓形／膠囊形狀（不會跟著被拉伸變形）。 */
+      wrap.style.borderRadius = shape === 'horizontal' ? '9999px' : '50%';
+      wrap.style.backgroundColor = lg.plateColor || '#fff';
+      /* 內層 LOGO 用百分比對齊外框，外框因 max-width/height 被縮小時，
+         LOGO 位置跟著等比例縮小，不會跑位。使用者滾輪縮放時
+         _bnTakeOverLogoImg 會把這裡的 % 換算成外框當下的 px 再接手。 */
+      img.style.left = (dx / cw * 100) + '%';
+      img.style.top = (dy / ch * 100) + '%';
+      img.style.width = (w / cw * 100) + '%';
+      img.style.height = (h / ch * 100) + '%';
+      if(typeof window._siRelayout === 'function'){
+        if(document.fonts && document.fonts.ready) document.fonts.ready.then(function(){ window._siRelayout(); });
+        else setTimeout(window._siRelayout, 150);
+      }
+      if(onReady) onReady();
+    };
+    img.src = lg.src;
+    wrap.appendChild(img);
+    return wrap;
+  }
+  /* 滾輪縮放／拖曳實際要夾住的範圍：一般情況是版位本身的 logo 範圍；
+     如果這個 LOGO 有「加圓邊和底色」（圓／膠囊外框 wrap），夾住的範圍要
+     換成那個固定尺寸的外框，底色才不會跟著放大。 */
+  function _bnLogoZoomTargetEl(zoneEl){
+    var img = zoneEl.querySelector('img.bn-logo-img');
+    var wrap = img && img.closest && img.closest('.bn-logo-plate-wrap');
+    return wrap || zoneEl;
+  }
+  /* 其他版位同步過來時套用：依百分比換算回這個版位自己的範圍 px，並讓這個
+     版位之後也能繼續用滾輪／拖曳互動（互動時一樣會再廣播出去）。 */
+  function _bnApplyLogoZoomSync(layout){
+    var zone = _bnLogoZoneEl();
+    if(!zone) return;
+    var img = zone.querySelector('img.bn-logo-img');
+    if(!img || zone.querySelectorAll('img.bn-logo-img').length !== 1) return;
+    if(!layout || !(layout.widthPct > 0) || !(layout.heightPct > 0)) return;
+    var target = _bnLogoZoomTargetEl(zone);
+    var S = _bnLogoZoneScale(target);
+    var zr = target.getBoundingClientRect();
+    var zw = zr.width / S, zh = zr.height / S;
+    img.dataset.manualLayout = '1';
+    var w = layout.widthPct * zw, h = layout.heightPct * zh;
+    img.dataset.ratio = (w && h) ? w / h : 1;
+    img.style.position = 'absolute';
+    img.style.transform = 'none';
+    img.style.width = w + 'px';
+    img.style.height = h + 'px';
+    img.style.maxWidth = 'none';
+    img.style.maxHeight = 'none';
+    img.style.left = (layout.leftPct * zw) + 'px';
+    img.style.top = (layout.topPct * zh) + 'px';
+    zone.style.overflow = 'hidden';
+    target.style.overflow = 'hidden';
+    _bnBindLogoZoomDrag(target, {onChange: function(im){
+      _bnBroadcastLogoZoomSync(target, im);
+      _bnPersistSingleLogoTemplateLayout(im);
+    }});
+    _bnPersistSingleLogoTemplateLayout(img);
+  }
+  /* 首頁LOGO牆／AR_LOGO／Campaign Card 原本就有自己版位的存檔機制，跨版位
+     同步進來的大小位置也要補送一次，重新整理後才不會被打回原狀。一般方／
+     橫版位沒有這套存檔機制，維持原本「只在當次畫布互動」的限制。 */
+  function _bnPersistSingleLogoTemplateLayout(img){
+    if(!_bnSingleLogoTemplate) return;
+    try{
+      window.parent.postMessage({
+        type: (_bnCampaignCardTemplate && _bnCampaignCardLogoAsset) ? 'bn-campaign-card-logo-layout-update' : 'bn-searchicon-logo-layout-update',
+        bnid: getCurrentBnId(),
+        layout:{
+          left: parseFloat(img.style.left) || 0, top: parseFloat(img.style.top) || 0,
+          width: parseFloat(img.style.width) || 0, height: parseFloat(img.style.height) || 0
+        }
+      }, '*');
+    }catch(_){}
+  }
+
   window.addEventListener('message', function(e) {
     if (!e.data) return;
+    if (e.data.type === 'bn-logo-zoom-sync-apply') { _bnApplyLogoZoomSync(e.data.layout); return; }
     if (_bnEndorserTemplate && (e.data.type === 'bn-text' || e.data.type === 'bn-text-set' ||
         e.data.type === 'bn-logo' || e.data.type === 'bn-logos')) scheduleEndorserArrange();
 
@@ -1432,7 +1641,9 @@
       ['logo範圍','LOGO範圍'].forEach(function(n){ if(!zone){ var z=document.querySelector('.'+n); if(z) zone=z; } });
       if (!zone) return;
 
-      Array.from(zone.querySelectorAll('img.bn-logo-img')).forEach(function(i){i.remove();});
+      /* .bn-logo-plate-wrap 是加圓邊底色時包住 LOGO 的固定外框，要連著一起
+         移除，否則外框會變成孤兒節點一直留在版位裡（看起來像疊了好幾層）。 */
+      Array.from(zone.querySelectorAll('img.bn-logo-img, .bn-logo-plate-wrap')).forEach(function(i){i.remove();});
       /* 還原 display 避免舊設定殘留 */
       zone.style.display = ''; zone.style.alignItems = '';
 
@@ -1527,8 +1738,11 @@
         zone.style.gap = '';
         zone.style.transformOrigin = '';
         function relayout(){
-          var widths = imgs.map(function(img){
-            var ratio = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 1;
+          var widths = imgs.map(function(item){
+            var isWrap = item.classList && item.classList.contains('bn-logo-plate-wrap');
+            var nw = isWrap ? (parseFloat(item.style.width) || 0) : item.naturalWidth;
+            var nh = isWrap ? (parseFloat(item.style.height) || 0) : item.naturalHeight;
+            var ratio = nw && nh ? nw / nh : 1;
             return Math.min(logoMaxW, Math.max(1, Math.round(logoFitH * ratio)));
           });
           var total = widths.reduce(function(a,b){ return a + b; }, 0) + gap * Math.max(0, widths.length - 1);
@@ -1537,24 +1751,39 @@
           widths = widths.map(function(w){ return Math.max(1, Math.floor(w * Math.min(1, scale))); });
           total = widths.reduce(function(a,b){ return a + b; }, 0) + gap * Math.max(0, widths.length - 1);
           var x = alignMode === 'center' ? Math.max(0, (zoneW - total) / 2) : 0;
-          imgs.forEach(function(img, i){
-            if(img.dataset.manualLayout === '1'){ x += widths[i] + gap; return; }
-            img.style.position = 'absolute';
-            img.style.left = Math.round(x) + 'px';
-            img.style.top = '50%';
-            img.style.transform = 'translateY(-50%)';
-            img.style.width = widths[i] + 'px';
-            img.style.height = 'auto';
-            img.style.maxWidth = logoMaxW + 'px';
-            img.style.maxHeight = '100%';
-            img.style.objectFit = 'contain';
-            img.style.objectPosition = alignMode === 'center' ? 'center center' : 'left center';
-            img.style.pointerEvents = 'none';
-            img.style.display = 'block';
+          imgs.forEach(function(item, i){
+            if(item.dataset.manualLayout === '1'){ x += widths[i] + gap; return; }
+            var isWrap = item.classList && item.classList.contains('bn-logo-plate-wrap');
+            item.style.position = 'absolute';
+            item.style.left = Math.round(x) + 'px';
+            item.style.top = '50%';
+            item.style.transform = 'translateY(-50%)';
+            if(isWrap){
+              /* 外框自己已經靠 aspect-ratio 鎖住底色圓／膠囊的比例與固定尺寸
+                 （見 _bnBuildPlatedLogoWrap），這裡只負責縮小（不放大）去配合排版寬度，
+                 不能直接覆蓋 width/height，否則圓邊底色會被拉伸變形。 */
+              item.style.maxWidth = Math.min(widths[i], parseFloat(item.style.width) || widths[i]) + 'px';
+              item.style.maxHeight = '100%';
+            } else {
+              item.style.width = widths[i] + 'px';
+              item.style.height = 'auto';
+              item.style.maxWidth = logoMaxW + 'px';
+              item.style.maxHeight = '100%';
+              item.style.objectFit = 'contain';
+              item.style.objectPosition = alignMode === 'center' ? 'center center' : 'left center';
+              item.style.pointerEvents = 'none';
+            }
+            item.style.display = 'block';
             x += widths[i] + gap;
           });
         }
         logosToPlace.forEach(function(lg){
+          if(_bnLogoPlateActive(lg)){
+            var wrap = _bnBuildPlatedLogoWrap(lg, relayout);
+            imgs.push(wrap);
+            zone.appendChild(wrap);
+            return;
+          }
           var img = new Image(); img.className = 'bn-logo-img';
           if(bnLogoRoundCss(lg)) img.style.borderRadius = '10px';
           img.onload = relayout;
@@ -1574,6 +1803,9 @@
         zone.style.gap = '';
         zone.style.transformOrigin = '';
         var sqLg = logos[0];
+        if(_bnLogoPlateActive(sqLg)){
+          zone.appendChild(_bnBuildPlatedLogoWrap(sqLg));
+        } else {
         var sqImg = new Image(); sqImg.className = 'bn-logo-img';
         var sqRoundCss = bnLogoRoundCss(sqLg);
         sqImg.style.cssText = 'max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;object-position:center center;pointer-events:none;display:block;flex-shrink:1;'+sqRoundCss;
@@ -1600,6 +1832,7 @@
         };
         sqImg.src = bnLogoShownSrc(sqLg);
         zone.appendChild(sqImg);
+        }
       } else if(isHBN){
         /* 橫式左齊：單張最多 200px；多 LOGO 含 15px 間距總寬最多 490px，且不超過 logo 範圍，避免裁切。 */
         _fitHorizontalLogos(logos, 'left');
@@ -1613,6 +1846,9 @@
         zone.style.justifyContent = 'center';
         zone.style.transformOrigin = '';
         var lg0 = logos[0];
+        if(_bnLogoPlateActive(lg0)){
+          zone.appendChild(_bnBuildPlatedLogoWrap(lg0));
+        } else {
         var img0 = new Image(); img0.className = 'bn-logo-img';
         var roundCss0 = bnLogoRoundCss(lg0);
         /* max-width/max-height 100% + width/height auto = contain 效果，不裁切 */
@@ -1628,9 +1864,21 @@
             }
         };
         zone.appendChild(img0);
+        }
       } else {
         /* 其他橫式：單張最多 200px；多 LOGO 含 15px 間距總寬最多 490px，且不超過 logo 範圍，避免裁切。 */
         _fitHorizontalLogos(logos, 'center');
+      }
+
+      /* 2026-12-14：一般方／橫 LOGO 版位（只有單張 LOGO 時）也比照首頁LOGO牆／
+         AR_LOGO 套用滾輪縮放＋拖曳，並維持遮色裁切；多張並排（HBN／置中多圖）
+         暫不套用，避免搶走同一版位內其他 LOGO 的滾輪事件。 */
+      var _bnSingleLogoInZone = !_bnSingleLogoTemplate && zone.querySelectorAll('img.bn-logo-img').length === 1;
+      if(_bnSingleLogoInZone){
+        zone.style.overflow = 'hidden';
+        var _bnZoomTarget1 = _bnLogoZoomTargetEl(zone);
+        _bnZoomTarget1.style.overflow = 'hidden';
+        _bnBindLogoZoomDrag(_bnZoomTarget1, {onChange: function(img){ _bnBroadcastLogoZoomSync(_bnZoomTarget1, img); }});
       }
 
       if(_bnSingleLogoTemplate){
@@ -1640,45 +1888,6 @@
            img 尺寸做到「持續放大」，因此這裡要強制蓋回 hidden，讓放大後超出
            logo範圍的部分被遮色裁掉，而不是整張圖片一起放大跑出版位外。 */
         zone.style.overflow = 'hidden';
-
-        /* 滾輪縮放／左鍵拖曳都改成「設計座標」（除掉畫布顯示縮放），並在每次
-           調整後把位置大小回報給外層（bn-searchicon-logo-layout-update 是
-           外層記錄單張 LOGO 版面的通用訊息）。下載時外層會重送 bn-logos 讓
-           iframe 重建，沒有回報＋還原的話，LOGO 就會回到預設大小與位置。 */
-        var _logoWallScale = function(){
-          var dw = zone.offsetWidth || 1;
-          return (zone.getBoundingClientRect().width / dw) || 1;
-        };
-        var _logoWallTakeOver = function(img){
-          if(img.dataset.manualLayout === '1') return;
-          var S = _logoWallScale();
-          var zr = zone.getBoundingClientRect();
-          var ir = img.getBoundingClientRect();
-          var w = ir.width / S, h = ir.height / S;
-          img.dataset.manualLayout = '1';
-          img.dataset.ratio = (w && h) ? w / h : 1;
-          img.style.position = 'absolute';
-          img.style.transform = 'none';
-          img.style.width = w + 'px';
-          img.style.height = h + 'px';
-          img.style.maxWidth = 'none';
-          img.style.maxHeight = 'none';
-          img.style.left = ((ir.left - zr.left) / S) + 'px';
-          img.style.top = ((ir.top - zr.top) / S) + 'px';
-        };
-        var _logoWallPostLayout = function(img){
-          try{
-            window.parent.postMessage({
-              type:_bnCampaignCardTemplate && _bnCampaignCardLogoAsset
-                ? 'bn-campaign-card-logo-layout-update' : 'bn-searchicon-logo-layout-update',
-              bnid:getCurrentBnId(),
-              layout:{
-                left: parseFloat(img.style.left) || 0, top: parseFloat(img.style.top) || 0,
-                width: parseFloat(img.style.width) || 0, height: parseFloat(img.style.height) || 0
-              }
-            }, '*');
-          }catch(_){}
-        };
 
         /* 外層重送 LOGO 時帶回先前存的版面：還原位置與大小。寬度沿用、高度交給
            圖片比例，避免換成不同比例的新 LOGO 時被拉伸。 */
@@ -1701,55 +1910,18 @@
           _logoImgNow.style.top = _savedLogoLayout.top + 'px';
         }
 
-        /* 這個 if 區塊在每次收到 bn-logo／bn-logos 訊息時都會重新執行一次
-           （同一個 zone 元素不會被移除重建），如果每次都 addEventListener
-           會疊加出多個監聽器，同一次滾輪就會被放大好幾次（越用越暴衝）。
-           用 dataset 記一個旗標，確保整個版位存活期間只綁定一次。 */
-        if(!zone.dataset.bnWheelBound){
-          zone.dataset.bnWheelBound = '1';
-          zone.style.cursor = 'move';
-          zone.addEventListener('wheel', function(e){
-            e.preventDefault();
-            var img = zone.querySelector('img.bn-logo-img');
-            if(!img) return;
-            _logoWallTakeOver(img);
-            var sc = e.deltaY < 0 ? 1.08 : .93;
-            var r = parseFloat(img.dataset.ratio) || 1;
-            var curW = parseFloat(img.style.width) || img.offsetWidth;
-            var curH = parseFloat(img.style.height) || img.offsetHeight;
-            var w = Math.max(10, curW * sc);
-            var ih = w / r;
-            /* 以縮放前的中心點為基準，從中心放大／縮小 */
-            var cx = (parseFloat(img.style.left) || 0) + curW / 2;
-            var cy = (parseFloat(img.style.top) || 0) + curH / 2;
-            img.style.width = w + 'px';
-            img.style.height = ih + 'px';
-            img.style.left = (cx - w/2) + 'px';
-            img.style.top = (cy - ih/2) + 'px';
-            _logoWallPostLayout(img);
-          }, {passive: false});
-          zone.addEventListener('mousedown', function(e){
-            if(e.button !== 0) return;
-            var img = zone.querySelector('img.bn-logo-img');
-            if(!img) return;
-            e.preventDefault();
-            _logoWallTakeOver(img);
-            var S = _logoWallScale();
-            var startX = e.clientX, startY = e.clientY;
-            var startLeft = parseFloat(img.style.left) || 0, startTop = parseFloat(img.style.top) || 0;
-            function onMove(ev){
-              img.style.left = (startLeft + (ev.clientX - startX) / S) + 'px';
-              img.style.top = (startTop + (ev.clientY - startY) / S) + 'px';
-            }
-            function onUp(){
-              window.removeEventListener('mousemove', onMove, true);
-              window.removeEventListener('mouseup', onUp, true);
-              _logoWallPostLayout(img);
-            }
-            window.addEventListener('mousemove', onMove, true);
-            window.addEventListener('mouseup', onUp, true);
-          });
-        }
+        /* 滾輪縮放／左鍵拖曳都用設計座標（除掉畫布顯示縮放），每次調整後除了
+           存檔回報，也會把比例廣播給其他版位做同比例連動。dataset.bnWheelBound
+           確保這個 if 區塊在每次收到 bn-logo／bn-logos 訊息重跑時，同一個 zone
+           不會被疊加綁定好幾次監聽器（同一次滾輪被放大好幾次、越用越暴衝）。
+           AR_LOGO 若有加圓邊底色，夾住範圍要改成固定尺寸的外框，見
+           _bnLogoZoomTargetEl。 */
+        var _bnZoomTarget2 = _bnLogoZoomTargetEl(zone);
+        _bnZoomTarget2.style.overflow = 'hidden';
+        _bnBindLogoZoomDrag(_bnZoomTarget2, {onChange: function(img){
+          _bnPersistSingleLogoTemplateLayout(img);
+          _bnBroadcastLogoZoomSync(_bnZoomTarget2, img);
+        }});
       }
     }
 

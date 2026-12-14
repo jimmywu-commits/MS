@@ -417,6 +417,13 @@
       var layouts = window.loadLayouts() || [];
       return layouts.find(function(l){ return String(l.id) === String(id); }) || null;
     }
+    /* 2026-12-14：LOGO 滾輪縮放／拖曳連動分群——首頁LOGO牆／Campaign Card
+       一群，只互相連動；其他版位另一群，彼此連動但不跟前面那群混在一起。 */
+    function logoZoomSyncGroup(id){
+      var layout = getLayoutById(id) || {};
+      var name = String(layout.file || layout.name || '');
+      return /首頁logo牆|campaign[ _-]*card/i.test(name) ? 'homewall-campaign' : 'general';
+    }
     function productLayoutSyncEligible(id){
       var layout = getLayoutById(id) || {};
       var name = String(layout.file || layout.name || '');
@@ -865,6 +872,22 @@
       if(d.layout && typeof d.layout === 'object' && /layout-update$/.test(String(d.type || '')) &&
          ('width' in d.layout || 'height' in d.layout) &&
          !(Number(d.layout.width) > 0 && Number(d.layout.height) > 0)) return;
+      /* 2026-12-14：LOGO 滾輪縮放／拖曳跨版位同比例連動——單純轉送比例座標給
+         其他版位的 iframe 自己換算，不在父頁存狀態；來源版位自己已經套用過，
+         不用送回去。首頁LOGO牆／Campaign Card 本來就共用同一套膠囊外框比例，
+         只互相連動；其他版位自己一群，兩邊不要混在一起。 */
+      if(d.type === 'bn-logo-zoom-sync' && d.layout){
+        var zoomSourceId = d.bnid ? String(d.bnid) : '';
+        if(!zoomSourceId) return;
+        var zoomSourceGroup = logoZoomSyncGroup(zoomSourceId);
+        document.querySelectorAll('.preview-block iframe').forEach(function(f){
+          var tid = getIframeLayoutId(f);
+          if(!tid || tid === zoomSourceId) return;
+          if(logoZoomSyncGroup(tid) !== zoomSourceGroup) return;
+          sendFrameMessage(f, {type:'bn-logo-zoom-sync-apply', layout:d.layout});
+        });
+        return;
+      }
       if(d.type === 'bn-searchicon-logo-layout-update' && d.layout){
         if(window._bnSuppressProductLayoutWrite || window._bnExporting) return;
         var logoLayoutId = d.bnid ? String(d.bnid) : '';
@@ -1262,7 +1285,8 @@
     /* 把裁邊結果寫進 logo 物件：src 用裁好的、比例用 LOGO 實際內容的比例 */
     function applyLogoTrimInfo(lg, info){
       if(!lg || !info) return lg;
-      if(info.trimmed && info.src){ lg.src = info.src; lg.autoTrimmed = true; }
+      /* 2026-12-14：裁切範圍只拿來判斷方／橫比例，不再覆蓋成裁切後的圖，
+         畫布／縮圖清單／加圓邊底色一律使用原圖（lg.src 維持上傳當下的原圖）。 */
       if(Number(info.ratio) > 0) lg.ratio = Number(info.ratio);
       lg.shape = info.shape || logoShapeOf(lg.ratio);
       lg.bgType = info.bgType || 'none';
