@@ -430,17 +430,6 @@
       /* 首頁 LOGO 牆、SearchICON_PRODUCT、Campaign Card 不加入跨版位商品位置連動。 */
       return !/首頁logo牆/i.test(name) && !/searchicon_product/i.test(name) && !/campaign[ _-]*card/i.test(name);
     }
-    function getPairedLayoutIds(sourceId){
-      if(typeof window.loadLayouts !== 'function') return [];
-      var layouts = window.loadLayouts() || [];
-      var src = layouts.find(function(l){ return String(l.id) === String(sourceId); });
-      if(!src) return [];
-      var key = normalizePairName(src.name || src.file);
-      if(!key) return [];
-      return layouts.filter(function(l){
-        return l.enabled !== false && String(l.id) !== String(sourceId) && normalizePairName(l.name || l.file) === key;
-      }).map(function(l){ return String(l.id); });
-    }
     function productLayoutIsLocked(id){
       return !window._bnProductLayoutLocks || window._bnProductLayoutLocks[String(id)] !== false;
     }
@@ -528,8 +517,7 @@
         ['_bnCharacter','_bnCharacter2','_bnEndorserPhoto','_bnEndorserSign'].forEach(function(slotKey){
           var slot=window[slotKey];if(!slot)return;
           if(!slot.layouts)slot.layouts={};
-          var isEndorser=slotKey.indexOf('_bnEndorser')===0;
-          var ref=(isEndorser&&endorserMasterSourceFor(slot,key))||findLockedProductLayout(slot,key);
+          var ref=findLockedProductLayout(slot,key);
           var sourceId=ref?ref.id:key,layout=ref?ref.layout:slot.layouts[key];
           if(!layout)return;
           var cloned=productLayoutForTarget(layout,sourceId,key);slot.layouts[key]=cloned;
@@ -538,7 +526,7 @@
         /* 代言人小字也一起從該跟的指標版位拿位置 */
         var lockNote=window._bnEndorserNote;
         if(lockNote&&lockNote.layouts&&lockNote.text){
-          var noteRef=endorserMasterSourceFor(lockNote,key);
+          var noteRef=findLockedProductLayout(lockNote,key);
           if(noteRef){
             var noteCloned=JSON.parse(JSON.stringify(noteRef.layout));lockNote.layouts[key]=noteCloned;
             broadcastTo(key,{type:'bn-endorser-note-layout-apply',layout:noteCloned});
@@ -582,39 +570,18 @@
       if(/^lpbn_/i.test(n)) return 'lpbn';
       return '';
     }
-    function endorserGroupOf(id){
-      var m = endorserMasterOf(id); if(m) return m;
-      var s = getLayoutCanvasSize(id);
-      return (s.w > 0 && s.h > 0 && s.w / s.h < 3.2) ? 'lpbn' : 'hbn';
-    }
-    function endorserLpbnOwn(){
-      var n = window._bnEndorserNote, p = window._bnEndorserPhoto;
-      return !!(n && p && n.lpbnOwnPhotoId && n.lpbnOwnPhotoId === p.id);
-    }
-    function markEndorserLpbnOwn(){
-      var p = window._bnEndorserPhoto;
-      if(p) endorserNoteState().lpbnOwnPhotoId = p.id;
-    }
     /* 只有這些版位會放代言人（同 layout-runtime 的 _bnEndorserTemplate） */
     function endorserLayoutSupported(id){
       return /^(?:ddcard|ig|hbn_|lpbn_|coin_pagebn|fb_post|scbn|活動總覽|sba_|ams\s*bn-)/i
         .test(endorserLayoutFile(id).replace(/^.*[\\/]/, ''));
     }
+    /* 2026-12-15：改成跟商品圖一樣的扁平規則——任何一個已鎖定版位改了，
+       全部已鎖定、且支援代言人欄位的版位都跟著改，不再限定只有 HBN／LPBN
+       兩個「指標」版位才會往外連動、其他版位只連動自己的方／橫配對。 */
     function endorserSyncTargets(sourceBnid){
       var src = String(sourceBnid);
-      var ids = getProductSyncLayoutIds().filter(function(id){
+      return getProductSyncLayoutIds().filter(function(id){
         return String(id) !== src && productLayoutIsLocked(id) && endorserLayoutSupported(id);
-      });
-      var master = endorserMasterOf(src);
-      if(!master){
-        var pairs = getPairedLayoutIds(src).map(String);
-        return ids.filter(function(id){ return pairs.indexOf(String(id)) !== -1; });
-      }
-      if(master === 'lpbn') return ids.filter(function(id){ return endorserGroupOf(id) === 'lpbn'; });
-      var lpbnOwn = endorserLpbnOwn();
-      return ids.filter(function(id){
-        var grp = endorserGroupOf(id);
-        return grp === 'hbn' || (grp === 'lpbn' && !lpbnOwn);
       });
     }
     function syncEndorserSlotLayout(slotKey, sourceBnid, layout){
@@ -626,18 +593,6 @@
         slot.layouts[tid] = cloned;
         broadcastTo(tid, {type:'bn-character-layout-apply', id:slot.id, layout:cloned});
       });
-    }
-    /* 重新鎖上某個版位時，代言人要從它該跟的指標版位拿位置 */
-    function endorserMasterSourceFor(entity, targetId){
-      if(!entity || !entity.layouts) return null;
-      var want = (endorserGroupOf(targetId) === 'lpbn' && endorserLpbnOwn()) ? 'lpbn' : 'hbn';
-      var ids = getProductSyncLayoutIds();
-      for(var i = 0; i < ids.length; i++){
-        var id = ids[i];
-        if(String(id) === String(targetId) || !productLayoutIsLocked(id)) continue;
-        if(endorserMasterOf(id) === want && entity.layouts[id]) return {id:id, layout:entity.layouts[id]};
-      }
-      return null;
     }
     /* 舊版暫存（代言人照沒有 efr）：HBN／LPBN 的 iframe 就緒時請它用新規則重新回報一次，
        其他版位就會照新規則自動配合，不用人工重調。 */
@@ -669,7 +624,7 @@
         var slot=window[slotKey];if(!slot)return;
         if(!slot.layouts)slot.layouts={};
         if(slot.layouts[key])return;
-        var ref=endorserMasterSourceFor(slot,key)||findLockedProductLayout(slot,key);
+        var ref=findLockedProductLayout(slot,key);
         if(!ref||!ref.layout)return;
         slot.layouts[key]=productLayoutForTarget(ref.layout,ref.id,key);
         changed=true;
@@ -678,7 +633,7 @@
       if(note&&note.text){
         if(!note.layouts)note.layouts={};
         if(!note.layouts[key]){
-          var noteRef=endorserMasterSourceFor(note,key)||findLockedProductLayout(note,key);
+          var noteRef=findLockedProductLayout(note,key);
           if(noteRef&&noteRef.layout){
             note.layouts[key]=productLayoutClone(noteRef.layout);
             changed=true;
@@ -941,8 +896,6 @@
         slot.layouts[ckey] = d.layout;
         if(isLayoutSnapshotUpdate(d))return;
         if(ENDORSER_SLOTS.indexOf(slotKey) !== -1){
-          /* 使用者在 LPBN 調過：LPBN 那組從此有自己的版本（舊暫存轉換不算） */
-          if(!d.migrate && endorserMasterOf(ckey) === 'lpbn') markEndorserLpbnOwn();
           syncEndorserSlotLayout(slotKey, ckey, d.layout);
         } else {
           syncCharacterLayoutToPairs(slotKey, ckey, d.layout);
@@ -1883,7 +1836,6 @@
         if(d.layout) n.layouts[nk] = d.layout; else delete n.layouts[nk];
         /* 各版位自己算的預設位置／換圖後的相對位置只記下來，不連動其他版位 */
         if(d.snapshotOnly) return;
-        if(!d.migrate && endorserMasterOf(nk) === 'lpbn') markEndorserLpbnOwn();
         syncEndorserNoteLayoutToPairs(nk, d.layout);
         markStateDirty();
       }
