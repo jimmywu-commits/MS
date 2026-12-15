@@ -542,5 +542,13 @@
     "rule": "自動改成\"2\"",
     "message": "",
     "exclude": "兩用、2兩"
+  },
+  {
+    "row": 69,
+    "scope": "出現",
+    "keyword": "最狂",
+    "rule": "自動改成\"超狂\"",
+    "message": "",
+    "exclude": ""
   }
 ]
