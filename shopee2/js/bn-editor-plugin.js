@@ -2172,16 +2172,18 @@
       var signBtn = document.getElementById('bn-endorser-sign-btn');
       if(photoBtn){
         var photoFull = !firstEmptyEndorserSlot('photo');
-        photoBtn.textContent = photoFull ? '代言人照已達上限（2 張）' : (window._bnEndorserPhoto ? '＋ 新增代言人照' : '＋ 上傳代言人照');
-        photoBtn.classList.toggle('has-img', !!window._bnEndorserPhoto);
+        var photoHasAny = !!(window._bnEndorserPhoto || window._bnEndorserPhoto2);
+        photoBtn.textContent = photoFull ? '代言人照已達上限（2 張）' : (photoHasAny ? '＋ 新增代言人照' : '＋ 上傳代言人照');
+        photoBtn.classList.toggle('has-img', photoHasAny);
         photoBtn.disabled = photoFull;
         photoBtn.style.opacity = photoFull ? '0.4' : '1';
         photoBtn.style.cursor = photoFull ? 'not-allowed' : 'pointer';
       }
       if(signBtn){
         var signFull = !firstEmptyEndorserSlot('sign');
-        signBtn.textContent = signFull ? '簽名檔已達上限（2 張）' : (window._bnEndorserSign ? '＋ 新增簽名檔' : '＋ 上傳簽名檔');
-        signBtn.classList.toggle('has-img', !!window._bnEndorserSign);
+        var signHasAny = !!(window._bnEndorserSign || window._bnEndorserSign2);
+        signBtn.textContent = signFull ? '簽名檔已達上限（2 張）' : (signHasAny ? '＋ 新增簽名檔' : '＋ 上傳簽名檔');
+        signBtn.classList.toggle('has-img', signHasAny);
         signBtn.disabled = signFull;
         signBtn.style.opacity = signFull ? '0.4' : '1';
         signBtn.style.cursor = signFull ? 'not-allowed' : 'pointer';

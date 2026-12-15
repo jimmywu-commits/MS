@@ -900,6 +900,9 @@ html,body{height:100%;background:var(--bg);color:var(--ink);
 .import-logo-bg-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:-2px 0 8px 32px;font-size:10.5px;color:var(--ink2);}
 .import-logo-bg-input{width:30px;height:24px;padding:0;border:1px solid var(--border);border-radius:5px;background:#fff;cursor:pointer;}
 .import-logo-bg-hex{width:76px;font:inherit;font-size:11px;padding:3px 5px;border:1px solid var(--border);border-radius:5px;}
+.import-cardbg-tool-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:0 0 10px;padding-bottom:8px;border-bottom:1px dashed var(--border);font-size:10.5px;color:var(--ink2);}
+.import-cardbg-tool-input{width:30px;height:24px;padding:0;border:1px solid var(--border);border-radius:5px;background:#fff;cursor:pointer;}
+.import-cardbg-tool-hex{width:76px;font:inherit;font-size:11px;padding:3px 5px;border:1px solid var(--border);border-radius:5px;}
 /* 單張影子開關：商品／贈品／人物圖預設開；ICON 與簽名圖沒有這一列。 */
 .import-shadow-row{display:flex;align-items:center;gap:6px;margin:-2px 0 8px 32px;font-size:10.5px;color:var(--ink2);}
 .import-shadow-row .import-shadow-note{color:var(--ink3);font-size:9.5px;line-height:1.3;}
@@ -8035,7 +8038,7 @@ body.tutorial-msbn #canvas-area{min-height:100vh;overflow:visible;}
 <script src="JS/dependency-loader.js?v=20261113-newboda1"></script>
 <script src="JS/render-config.js"></script>
 <script src="core/core-engine.js?v=blocks-3ec52f540c9f0281"></script>
-<script src="core/schema-renderer.js?v=20261211-badge5"></script>
+<script src="core/schema-renderer.js?v=20261215-b33color"></script>
 <script src="shadow-module/shadow-plugin.js?v=20261019-shadow3"></script>
 <script src="JS/image-layout.js?v=20261118-fill7"></script>
 <script src="JS/editor-plugin.js?v=20261209-shadow-toggle"></script>
@@ -21523,7 +21526,11 @@ function importRenderOpts(editable, mode, col) {
      否則同一模板在維修與匯入因清單順序不同而得到不同顏色。 */
   var sampled = sampledRoleColors(col ? [col] : columns);
   var linkedDefaults = importLinkedDefaultColors(colorState, sampled, sharedBg);
-  var sharedCardBg = limitCardBackgroundColor(colorState.cardBg || linkedDefaults.cardBg);
+  /* 色碼可能被存成沒有 # 的「bbeef1」：先正規化，否則畫布 CSS 無效、色票顯示成黑色。 */
+  var manualCardBg = importNormalizeHex(colorState.cardBg);
+  var sharedCardBg = limitCardBackgroundColor(manualCardBg || linkedDefaults.cardBg);
+  /* B-3-3 文案框底色：手動選的色號照原樣顯示（自動色才加亮），畫布與工具列色號一致。 */
+  if (manualCardBg && col && /^msbn_B_3_3$/i.test(String(col.blockId || ''))) sharedCardBg = manualCardBg;
   var a23LeftCardBg = colorState.cardBgA23Left || linkedDefaults.cardBgA23Left;
   var a23RightCardBg = colorState.cardBgA23Right || linkedDefaults.cardBgA23Right;
   var fixedFiveRowD = !!(col && isFixedFiveRowDLayout(col.blockId));
@@ -21802,6 +21809,55 @@ function renderImportColorPanel() {
     row.querySelector('.icc-reset').addEventListener('click', function () {
       setValue(key === 'bg' ? EXPOSURE_DEFAULT_BG : '', true);
     });
+  });
+}
+
+/* B-3-3 右側工具列的「文案框底色」：直接寫入全站共用的 importTheme.cardBg，
+   所以畫布點選、左側「卡片背景色」、每一個 B-3-3 版位都一起連動。 */
+function importCardBgToolValue() {
+  var manual = importNormalizeHex(importTheme.cardBg);
+  if (manual) return manual;
+  var rendered = renderedImportRoleColors().cardBg;
+  return (rendered && importNormalizeHex(rendered.value)) || '#ffffff';
+}
+function syncImportCardBgToolRows(value, except) {
+  document.querySelectorAll('.import-cardbg-tool-row').forEach(function (row) {
+    var p = row.querySelector('.import-cardbg-tool-input');
+    var h = row.querySelector('.import-cardbg-tool-hex');
+    if (p && p !== except) p.value = value;
+    if (h && h !== except) h.value = value;
+  });
+}
+function setImportCardBgFromTool(value, commit) {
+  importTheme.cardBg = value;
+  saveImportTheme();
+  if (commit) {
+    applyImportTheme();
+    if (maintColumns.length) applyMaintTheme();
+    renderImportColorPanel();
+  } else {
+    applyImportThemeSoon();
+    if (maintColumns.length) applyMaintThemeSoon();
+  }
+}
+function bindImportCardBgToolRow(toolCol) {
+  var row = toolCol.querySelector('.import-cardbg-tool-row');
+  if (!row) return;
+  var picker = row.querySelector('.import-cardbg-tool-input');
+  var hex = row.querySelector('.import-cardbg-tool-hex');
+  picker.addEventListener('input', function () {
+    syncImportCardBgToolRows(picker.value, picker);
+    setImportCardBgFromTool(picker.value, false);
+  });
+  picker.addEventListener('change', function () {
+    syncImportCardBgToolRows(picker.value, picker);
+    setImportCardBgFromTool(picker.value, true);
+  });
+  hex.addEventListener('change', function () {
+    var v = importNormalizeHex(hex.value);
+    if (!v) { hex.value = importCardBgToolValue(); return; }
+    syncImportCardBgToolRows(v);
+    setImportCardBgFromTool(v, true);
   });
 }
 
@@ -23280,6 +23336,18 @@ function buildImportColumnTools(col, idx, ctxName, env) {
         : (toolBand && toolBand.items.length === 3 ? ['左', '中', '右']
           : (toolBand && toolBand.items.length === 2 ? ['左', '右'] : []));
       var toolPositionLabel = toolPositionLabels[toolPositionIndex] || (idx + 1) + '. ' + String(def.name || '版位');
+      /* B-3-3「文案框底色」：跟左側／全站「卡片背景色（MSBN B/C/D）」是同一個共用值，
+         這裡只是多開一個入口，改這裡會跟畫布點選、左側色票、以及其他 B-3-3／B-3-4／C／D 版位一起連動，
+         不是獨立的每卡顏色。 */
+      var cardBgToolHtml = '';
+      if (/^msbn_b_3_3$/i.test(toolBlockId)) {
+        var cardBgNow = importCardBgToolValue();
+        cardBgToolHtml = '<div class="import-cardbg-tool-row" title="跟左側「卡片背景色（MSBN B/C/D）」是同一個顏色，這裡改了會一起連動，不是各卡分開上色">' +
+          '<span class="import-image-tool-label">文案框底色</span>' +
+          '<input type="color" class="import-cardbg-tool-input" value="' + esc(colorToHex(cardBgNow)) + '" aria-label="文案框底色">' +
+          '<input type="text" class="import-cardbg-tool-hex" maxlength="7" value="' + esc(cardBgNow) + '" aria-label="文案框底色色號" title="輸入色號，例如 #2D4C5C">' +
+        '</div>';
+      }
       var toolCol = document.createElement('div');
       toolCol.className = 'import-band-tool-col';
       toolCol.setAttribute('data-col', idx);
@@ -23289,8 +23357,10 @@ function buildImportColumnTools(col, idx, ctxName, env) {
         /* UI-012 第十輪：多格 band 在每一格欄頭右側放「固定此格」（單格 band 的欄頭已由 CSS 隱藏，按鈕放在卡片標題） */
         (toolBand && toolBand.items.length > 1 ? '<button type="button" class="import-card-lock" data-lock-col="' + idx + '" title="固定這一格：移到右側操作時不會切換；再按一次解除"></button>' : '') +
         '</div>' +
+        cardBgToolHtml +
         (toolGroupsHtml || '<div class="import-block-tool-empty">這個版位沒有圖片欄位。</div>');
       toolBox.querySelector('.import-band-tool-grid').appendChild(toolCol);
+      if (cardBgToolHtml) bindImportCardBgToolRow(toolCol);
       toolCol.querySelectorAll('.if-btn').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var key = btn.getAttribute('data-key');
