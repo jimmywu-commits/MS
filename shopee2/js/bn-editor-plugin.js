@@ -197,10 +197,15 @@
     function productLimitActive(){
       return getEndorserImageCount() > 0;
     }
-    /* 商品與代言人照各算 1 品，合計最多 3 品；簽名檔、代言人小字不占品數。
-       有代言人照時可顯示 2 件商品；只有簽名檔時仍可顯示 3 件。 */
+    /* 商品算 1 品、代言人照算 1.5 品，畫布合計上限 3.5 品；簽名檔、代言人小字不占品數。
+       0 張代言人照 -> 商品最多 3 件（3.5-0=3.5，可放 3 件，剩 0.5 不夠放第 4 件）；
+       1 張代言人照 -> 商品最多 2 件（3.5-1.5=2.0，剛好放 2 件）；
+       2 張代言人照 -> 商品完全不顯示（3.5-3=0.5，連 1 件都放不下）。 */
     function getMaxProductsVisible(){
-      return Math.max(0, 3 - getEndorserImageCount());
+      var n = getEndorserImageCount();
+      if(n <= 0) return 3;
+      if(n === 1) return 2;
+      return 0;
     }
 
     /* ── 工具 ── */
@@ -838,13 +843,7 @@
       if(d.type === 'bn-logo-zoom-sync' && d.layout){
         var zoomSourceId = d.bnid ? String(d.bnid) : '';
         if(!zoomSourceId) return;
-        var zoomSourceGroup = logoZoomSyncGroup(zoomSourceId);
-        document.querySelectorAll('.preview-block iframe').forEach(function(f){
-          var tid = getIframeLayoutId(f);
-          if(!tid || tid === zoomSourceId) return;
-          if(logoZoomSyncGroup(tid) !== zoomSourceGroup) return;
-          sendFrameMessage(f, {type:'bn-logo-zoom-sync-apply', layout:d.layout});
-        });
+        relayLogoZoomSync(zoomSourceId, d.layout);
         return;
       }
       if(d.type === 'bn-searchicon-logo-layout-update' && d.layout){
@@ -1014,10 +1013,10 @@
         moveWrap.appendChild(upLogo); moveWrap.appendChild(dnLogo);
 
         var editBtn=document.createElement('button');editBtn.textContent='編輯';
-        editBtn.addEventListener('click',(function(lid, imgRef){return function(e){
+        editBtn.addEventListener('click',(function(lid){return function(e){
           e.stopPropagation();
-          showLogoMenu(lid, imgRef, editBtn);
-        };})(lg.id, img));
+          openLogoPlateEditor(lid);
+        };})(lg.id));
 
         var btn=document.createElement('button');btn.textContent='移除';
         btn.addEventListener('click',(function(lid){return function(){
@@ -1037,178 +1036,53 @@
     }
 
 
-    /* 工具列「編輯」按鈕的選單 */
-    function showLogoMenu(lid, imgEl, anchorEl){
-      function doShow(){
-        if(!window.BNLogoMenu){ return; }
-        var n = window._bnLogos.length;
-        var idx = window._bnLogos.findIndex(function(x){return x.id===lid;});
-        /* 建選單 */
-        var menu = document.getElementById('_bn_logo_inline_menu');
-        if(!menu){
-          menu = document.createElement('div');
-          menu.id = '_bn_logo_inline_menu';
-          menu.style.cssText = [
-            'position:fixed;z-index:999999;',
-            'background:#111;color:#fff;',
-            'border-radius:10px;',
-            'box-shadow:0 8px 24px rgba(0,0,0,.4);',
-            'padding:6px 0;min-width:120px;',
-          ].join('');
-          document.body.appendChild(menu);
-          document.addEventListener('click', function(){
-            menu.style.display='none';
-          });
-        }
-
-        /* 2026-11-30（反饋V5）：「加圓邊」改為「加圓邊和底色」：
-           透明底補白色、本身有底色就吸那個顏色；方型 LOGO 用圓形、橫式 LOGO 用膠囊。預設關閉。 */
-        var items = [
-          { label:'裁切', action:'crop' },
-          { label:'加圓邊和底色', action:'round' },
-        ];
-        var menuLogo = window._bnLogos.find(function(x){return x.id===lid;});
-
-        menu.innerHTML = '';
-        items.forEach(function(item){
-          if(item.hidden) return;
-          var b = document.createElement('button');
-          b.textContent = item.action === 'round'
-            ? ((menuLogo && (menuLogo.plate || menuLogo.round)) ? '取消圓邊和底色' : '加圓邊和底色')
-            : item.label;
-          b.style.cssText = 'display:block;width:100%;border:0;background:transparent;color:#fff;text-align:left;padding:7px 14px;font-size:13px;cursor:pointer;';
-          b.addEventListener('mouseover', function(){ this.style.background='#2b2b2b'; });
-          b.addEventListener('mouseout',  function(){ this.style.background='transparent'; });
-          b.addEventListener('click', function(e){
-            e.stopPropagation();
-            menu.style.display = 'none';
-            handleLogoAction(item.action, lid, imgEl);
-          });
-          menu.appendChild(b);
-        });
-
-        /* 定位到按鈕旁邊 */
-        var rect = anchorEl.getBoundingClientRect();
-        var left = rect.left;
-        var top  = rect.bottom + 4;
-        if(left + 130 > window.innerWidth) left = window.innerWidth - 134;
-        menu.style.left = left + 'px';
-        menu.style.top  = top  + 'px';
-        menu.style.display = 'block';
-      }
-
-      if(window.BNLogoMenu){ doShow(); }
-      else {
-        loadScriptOnce('js/logo-editor-plugin.js').then(doShow)['catch'](function(){ BnDialog.alert('logo-editor-plugin.js 載入失敗'); });
-      }
-    }
-
-    function handleLogoAction(action, lid, imgEl){
-      if(action === 'crop'){
-        window.BNLogoMenu.openCropEditor(imgEl.src, function(newSrc){
-          if(!newSrc) return;
-          var lo = window._bnLogos.find(function(x){return x.id===lid;});
-          if(lo){
-            lo.src = newSrc;
-            imgEl.src = newSrc;
-            window._bnLogoDataUrl = window._bnLogos[0].src;
-            loadImg(newSrc).then(function(img){
-              lo.ratio = img.naturalWidth / img.naturalHeight;
-              lo.shape = logoShapeOf(lo.ratio);
-              /* 裁切後的方／橫可能改變：有開「加圓邊和底色」就依新圖重畫 */
-              return refreshLogoPlate(lo);
-            })['catch'](function(){ return lo; }).then(function(){
+    /* 工具列「編輯」按鈕：開啟浮動視窗（方形／橫式、加圓邊和底色、滾輪縮放拖曳）。
+       2026-12-15：取代原本的小選單＋CropperJS 裁切，裁切改成在視窗內用縮放／
+       拖曳自己決定要顯示的部份。 */
+    function openLogoPlateEditor(lid){
+      function doOpen(){
+        var lo = window._bnLogos.find(function(x){return x.id===lid;});
+        if(!lo) return;
+        window.BNLogoPlateEditor.open(lo, {
+          onConfirm: function(result){
+            lo.shape = result.shape;
+            lo.plate = result.plate;
+            if(lo.plate) lo.plateColor = logoPlateColor(lo);
+            refreshLogoPlate(lo).then(function(){
               renderLogoList();
               broadcast({type:'bn-logos', logos:window._bnLogos});
+              /* 加圓邊和底色開啟時，iframe 端要等固定外框（_bnBuildPlatedLogoWrap）
+                 依圖片 onload 量出尺寸後才能正確換算位置；晚一點點再送位置比例，
+                 避免外框還沒量到尺寸就套用，位置算錯跑到外框外面看不到。 */
+              setTimeout(function(){ relayLogoZoomSync(lid, result.posPct); }, 60);
               syncLogoLayoutSelection();
+              markStateDirty();
             });
           }
         });
-      } else if(action === 'swap'){
-        var idx = window._bnLogos.findIndex(function(x){return x.id===lid;});
-        if(idx >= 0){
-          var next = (idx + 1) % window._bnLogos.length;
-          var tmp = window._bnLogos[idx];
-          window._bnLogos[idx] = window._bnLogos[next];
-          window._bnLogos[next] = tmp;
-          window._bnLogoDataUrl = window._bnLogos[0].src;
-          renderLogoList();
-          broadcast({type:'bn-logos', logos:window._bnLogos});
-        }
-      } else if(action === 'round'){
-        /* 2026-11-30（反饋V5）：加圓邊和底色（取代舊的 10px 圓角）。
-           首頁LOGO牆／Campaign_Card 本來就有膠囊外框，版位端只把膠囊填成同一個底色、不再加圓或膠囊（見 layout-runtime）。 */
-        var lo = window._bnLogos.find(function(x){return x.id===lid;});
-        if(!lo) return;
-        var turnOn = !(lo.plate || lo.round);
-        lo.round = false;
-        lo.plate = turnOn;
-        if(!lo.shape) lo.shape = logoShapeOf(lo.ratio);
-        refreshLogoPlate(lo).then(function(){
-          renderLogoList();
-          broadcast({type:'bn-logos', logos:window._bnLogos});
-          markStateDirty();
-        });
-      } else if(action === 'delete'){
-        window._bnLogos = window._bnLogos.filter(function(x){return x.id!==lid;});
-        window._bnLogoDataUrl = window._bnLogos.length ? window._bnLogos[0].src : null;
-        renderLogoList();
-        broadcast({type:'bn-logo-remove', id:lid});
-        broadcast({type:'bn-logos', logos:window._bnLogos});
-        syncLogoLayoutSelection();
+      }
+      if(window.BNLogoPlateEditor){ doOpen(); }
+      else {
+        loadScriptOnce('js/logo-plate-editor-plugin.js').then(doOpen)['catch'](function(){ BnDialog.alert('logo-plate-editor-plugin.js 載入失敗'); });
       }
     }
 
-    /* ══ Logo Menu（logo-editor-plugin.js 的 BNLogoMenu） ══ */
-    function attachLogoMenu(lid, imgEl){
-      function doAttach(){
-        if(!window.BNLogoMenu){ return; }
-        var n = window._bnLogos.length;
-        window.BNLogoMenu.attach(imgEl, {
-          showSwap: n > 1,
-          onEdit: function(el, newSrc){
-            var lo = window._bnLogos.find(function(x){return x.id===lid;});
-            if(lo){
-              lo.src = newSrc;
-              el.src = newSrc;
-              window._bnLogoDataUrl = window._bnLogos[0].src;
-              broadcast({type:'bn-logos', logos:window._bnLogos});
-              loadImg(newSrc).then(function(img){
-                lo.ratio = img.naturalWidth / img.naturalHeight;
-                syncLogoLayoutSelection();
-              })['catch'](function(){ syncLogoLayoutSelection(); });
-            }
-          },
-          onSwap: function(){
-            /* 往右移：把此 logo 往後排一位 */
-            var idx = window._bnLogos.findIndex(function(x){return x.id===lid;});
-            if(idx < 0) return;
-            var next = (idx + 1) % window._bnLogos.length;
-            var tmp = window._bnLogos[idx];
-            window._bnLogos[idx] = window._bnLogos[next];
-            window._bnLogos[next] = tmp;
-            window._bnLogoDataUrl = window._bnLogos[0].src;
-            renderLogoList();
-            broadcast({type:'bn-logos', logos:window._bnLogos});
-          },
-          onDelete: function(){
-            window._bnLogos = window._bnLogos.filter(function(x){return x.id!==lid;});
-            window._bnLogoDataUrl = window._bnLogos.length ? window._bnLogos[0].src : null;
-            renderLogoList();
-            broadcast({type:'bn-logo-remove', id:lid});
-            broadcast({type:'bn-logos', logos:window._bnLogos});
-            syncLogoLayoutSelection();
-          },
-          onRound: function(el, isOn){
-            broadcast({type:'bn-logos', logos:window._bnLogos});
-          }
-        });
-      }
-      if(window.BNLogoMenu){
-        doAttach();
-      } else {
-        loadScriptOnce('js/logo-editor-plugin.js').then(doAttach)['catch'](function(){ BnDialog.alert('logo-editor-plugin.js 載入失敗'); });
-      }
+    /* 把 LOGO 滾輪縮放／拖曳（或浮動編輯視窗確認）後的位置比例，轉送給同一
+       連動分群（logoZoomSyncGroup）裡的其他版位 iframe，讓它們依自己的
+       LOGO 範圍尺寸換算回 px，做到跨版位同比例連動。
+       2026-12-15：浮動編輯視窗開在父頁、不在任一版位 iframe 裡面，沒有任何
+       iframe 事先直接套用過，所以這裡連同來源版位自己也一起送（跟原本
+       iframe 直接滾輪縮放時「來源已經套用過、不用送回去」的情境不同；
+       套用端 _bnApplyLogoZoomSync 是依目前值重算位置，重覆套用同一組
+       比例也不會有副作用）。 */
+    function relayLogoZoomSync(sourceBnid, pct){
+      var zoomSourceGroup = logoZoomSyncGroup(sourceBnid);
+      document.querySelectorAll('.preview-block iframe').forEach(function(f){
+        var tid = getIframeLayoutId(f);
+        if(!tid) return;
+        if(logoZoomSyncGroup(tid) !== zoomSourceGroup) return;
+        sendFrameMessage(f, {type:'bn-logo-zoom-sync-apply', layout:pct});
+      });
     }
 
     /* ══ Logo 自動去白邊 ══
@@ -1622,10 +1496,17 @@
     var ENDORSER_SIGN_SLOTS = ['_bnEndorserSign', '_bnEndorserSign2'];
     function isEndorserPhotoSlot(slotKey){ return ENDORSER_PHOTO_SLOTS.indexOf(slotKey) !== -1; }
     function isEndorserSignSlot(slotKey){ return ENDORSER_SIGN_SLOTS.indexOf(slotKey) !== -1; }
-    /* 上傳／工單匯入都固定填最前面的空位；兩格都滿時回傳 null（上層顯示已達上限）。 */
+    /* 上傳／工單匯入都固定填最前面的空位；兩格都滿時回傳 null（上層顯示已達上限）。
+       簽名檔第 2 格額度要有 2 張代言人照才開放；代言人照張數不夠時，視同第 2 格已滿(不可上傳)。 */
     function firstEmptyEndorserSlot(kind){
-      var slots = kind === 'sign' ? ENDORSER_SIGN_SLOTS : ENDORSER_PHOTO_SLOTS;
-      for(var i = 0; i < slots.length; i++) if(!window[slots[i]]) return slots[i];
+      if(kind === 'sign'){
+        for(var i = 0; i < ENDORSER_SIGN_SLOTS.length; i++){
+          if(i === 1 && getEndorserImageCount() < 2) break;
+          if(!window[ENDORSER_SIGN_SLOTS[i]]) return ENDORSER_SIGN_SLOTS[i];
+        }
+        return null;
+      }
+      for(var j = 0; j < ENDORSER_PHOTO_SLOTS.length; j++) if(!window[ENDORSER_PHOTO_SLOTS[j]]) return ENDORSER_PHOTO_SLOTS[j];
       return null;
     }
     /* 曝光資源的代言人／簽名檔小字：最多 10 字＝兩排、每排 5 字（中文 1、英數 0.5），同 MSBN 簽名小字。

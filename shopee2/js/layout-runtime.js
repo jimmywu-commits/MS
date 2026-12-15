@@ -1204,96 +1204,6 @@
     var dw = zoneEl.offsetWidth || 1;
     return (zoneEl.getBoundingClientRect().width / dw) || 1;
   }
-  function _bnTakeOverLogoImg(zoneEl, img){
-    if(img.dataset.manualLayout === '1') return;
-    var S = _bnLogoZoneScale(zoneEl);
-    var zr = zoneEl.getBoundingClientRect();
-    var ir = img.getBoundingClientRect();
-    var w = ir.width / S, h = ir.height / S;
-    img.dataset.manualLayout = '1';
-    img.dataset.ratio = (w && h) ? w / h : 1;
-    img.style.position = 'absolute';
-    img.style.transform = 'none';
-    img.style.width = w + 'px';
-    img.style.height = h + 'px';
-    img.style.maxWidth = 'none';
-    img.style.maxHeight = 'none';
-    img.style.left = ((ir.left - zr.left) / S) + 'px';
-    img.style.top = ((ir.top - zr.top) / S) + 'px';
-  }
-  /* opts.onChange(img) 在每次滾輪／拖曳變動後呼叫，用來回報持久化存檔
-     或廣播給其他版位同步縮放。dataset.bnWheelBound 確保同一個 zone 存活
-     期間只綁定一次（訊息會重複觸發這段程式）。zoneEl 是縮放／拖曳的邊界
-     （一般 LOGO 版位就是外層 logo 範圍；加了圓邊底色則是 _bnLogoZoomTargetEl
-     解析出來的固定外框 wrap，讓滾輪只放大 LOGO 內容本身，外框大小不動，
-     超出外框的部分靠 wrap 的 overflow:hidden 遮掉）。 */
-  function _bnBindLogoZoomDrag(zoneEl, opts){
-    if(zoneEl.dataset.bnWheelBound) return;
-    zoneEl.dataset.bnWheelBound = '1';
-    zoneEl.style.cursor = 'move';
-    zoneEl.addEventListener('wheel', function(e){
-      e.preventDefault();
-      var img = zoneEl.querySelector('img.bn-logo-img');
-      if(!img) return;
-      _bnTakeOverLogoImg(zoneEl, img);
-      var sc = e.deltaY < 0 ? 1.08 : .93;
-      var r = parseFloat(img.dataset.ratio) || 1;
-      var curW = parseFloat(img.style.width) || img.offsetWidth;
-      var curH = parseFloat(img.style.height) || img.offsetHeight;
-      var w = Math.max(10, curW * sc);
-      var ih = w / r;
-      /* 以縮放前的中心點為基準，從中心放大／縮小 */
-      var cx = (parseFloat(img.style.left) || 0) + curW / 2;
-      var cy = (parseFloat(img.style.top) || 0) + curH / 2;
-      img.style.width = w + 'px';
-      img.style.height = ih + 'px';
-      img.style.left = (cx - w/2) + 'px';
-      img.style.top = (cy - ih/2) + 'px';
-      if(opts && opts.onChange) opts.onChange(img);
-    }, {passive: false});
-    zoneEl.addEventListener('mousedown', function(e){
-      if(e.button !== 0) return;
-      var img = zoneEl.querySelector('img.bn-logo-img');
-      if(!img) return;
-      e.preventDefault();
-      _bnTakeOverLogoImg(zoneEl, img);
-      var S = _bnLogoZoneScale(zoneEl);
-      var startX = e.clientX, startY = e.clientY;
-      var startLeft = parseFloat(img.style.left) || 0, startTop = parseFloat(img.style.top) || 0;
-      function onMove(ev){
-        img.style.left = (startLeft + (ev.clientX - startX) / S) + 'px';
-        img.style.top = (startTop + (ev.clientY - startY) / S) + 'px';
-        if(opts && opts.onChange) opts.onChange(img);
-      }
-      function onUp(){
-        window.removeEventListener('mousemove', onMove, true);
-        window.removeEventListener('mouseup', onUp, true);
-      }
-      window.addEventListener('mousemove', onMove, true);
-      window.addEventListener('mouseup', onUp, true);
-    });
-  }
-  /* 把「LOGO 內容本身」目前相對於版位 logo 範圍的位置大小換算成比例廣播給
-     外層，外層轉送給其他版位，讓它們依自己的範圍尺寸換算回 px，做到同比例
-     連動縮放／拖曳；用比例而非每次的倍率，訊息來回多次也不會越疊越大。
-     一律用 getBoundingClientRect() 量實際畫面位置（不管 img 是不是包在
-     加圓邊底色的固定外框 wrap 裡面），這樣不管有沒有包外框都算得出正確、
-     「相對於 logo 範圍」的位置，不用另外判斷巢狀結構。 */
-  function _bnBroadcastLogoZoomSync(zoneEl, img){
-    try{
-      var S = _bnLogoZoneScale(zoneEl);
-      var zr = zoneEl.getBoundingClientRect();
-      var ir = img.getBoundingClientRect();
-      var zw = zr.width / S, zh = zr.height / S;
-      var w = ir.width / S, h = ir.height / S;
-      var l = (ir.left - zr.left) / S, t = (ir.top - zr.top) / S;
-      if(!(zw > 0 && zh > 0 && w > 0 && h > 0)) return;
-      window.parent.postMessage({
-        type: 'bn-logo-zoom-sync', bnid: getCurrentBnId(),
-        layout: {leftPct: l / zw, topPct: t / zh, widthPct: w / zw, heightPct: h / zh}
-      }, '*');
-    }catch(_){}
-  }
   /* 「加圓邊和底色」在非 capsuleLayout 版位是把底色＋LOGO 烤成一張圖
      （bnLogoShownSrc 回傳 lg.plateSrc）。2026-12-14（反饋）：圓邊底色的遮色
      範圍要維持住，不能跟著滾輪縮放一起被拉伸變形——做法是用固定尺寸的
@@ -1353,11 +1263,6 @@
     wrap.appendChild(img);
     return wrap;
   }
-  /* 縮放／拖曳要綁定、夾住的對象：有固定外框（加了圓邊底色）就夾外框裡的
-     LOGO 本身，沒有就直接夾版位 zone。 */
-  function _bnLogoZoomTargetEl(zoneEl){
-    return zoneEl.querySelector('.bn-logo-plate-wrap') || zoneEl;
-  }
   /* 其他版位同步過來時套用：依百分比（相對於這個版位自己的 logo 範圍）換算
      回 px。有固定外框的話，LOGO 本身是相對外框定位，要先把算出來的
      left/top（相對 logo 範圍）轉成相對外框的座標。 */
@@ -1391,11 +1296,6 @@
       img.style.left = left + 'px';
       img.style.top = top + 'px';
     }
-    var target = _bnLogoZoomTargetEl(zone);
-    _bnBindLogoZoomDrag(target, {onChange: function(im){
-      _bnBroadcastLogoZoomSync(zone, im);
-      _bnPersistSingleLogoTemplateLayout(wrap || img);
-    }});
     _bnPersistSingleLogoTemplateLayout(wrap || img);
   }
   /* 首頁LOGO牆／AR_LOGO／Campaign Card 原本就有自己版位的存檔機制，跨版位
@@ -1889,15 +1789,6 @@
         _fitHorizontalLogos(logos, 'center');
       }
 
-      /* 2026-12-14：一般方／橫 LOGO 版位（只有單張 LOGO 時）也比照首頁LOGO牆／
-         AR_LOGO 套用滾輪縮放＋拖曳，並維持遮色裁切；多張並排（HBN／置中多圖）
-         暫不套用，避免搶走同一版位內其他 LOGO 的滾輪事件。 */
-      var _bnSingleLogoInZone = !_bnSingleLogoTemplate && zone.querySelectorAll('img.bn-logo-img').length === 1;
-      if(_bnSingleLogoInZone){
-        zone.style.overflow = 'hidden';
-        _bnBindLogoZoomDrag(_bnLogoZoomTargetEl(zone), {onChange: function(img){ _bnBroadcastLogoZoomSync(zone, img); }});
-      }
-
       if(_bnSingleLogoTemplate){
         /* _fitHorizontalLogos()／isIGSquare 分支都會把 zone.style.overflow
            設回 'visible'（避免初始排版誤裁切），但首頁LOGO牆／AR_LOGO 這類
@@ -1926,18 +1817,6 @@
           _logoImgNow.style.left = _savedLogoLayout.left + 'px';
           _logoImgNow.style.top = _savedLogoLayout.top + 'px';
         }
-
-        /* 滾輪縮放／左鍵拖曳都用設計座標（除掉畫布顯示縮放），每次調整後除了
-           存檔回報，也會把比例廣播給其他版位做同比例連動。dataset.bnWheelBound
-           確保這個 if 區塊在每次收到 bn-logo／bn-logos 訊息重跑時，同一個 zone
-           不會被疊加綁定好幾次監聽器（同一次滾輪被放大好幾次、越用越暴衝）。
-           AR_LOGO 若有加圓邊底色，夾住範圍要改成固定尺寸的外框，見
-           _bnLogoZoomTargetEl。 */
-        _bnBindLogoZoomDrag(_bnLogoZoomTargetEl(zone), {onChange: function(img){
-          var wrap = img.closest && img.closest('.bn-logo-plate-wrap');
-          _bnPersistSingleLogoTemplateLayout(wrap || img);
-          _bnBroadcastLogoZoomSync(zone, img);
-        }});
       }
     }
 
