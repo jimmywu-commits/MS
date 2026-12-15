@@ -68,7 +68,7 @@
       });
     }
     /* 代言人照／簽名檔：圖片（含旋轉前原圖）只存在 大型暫存 完整版 */
-    ['endorserPhoto','endorserSign'].forEach(function(key){
+    ['endorserPhoto','endorserPhoto2','endorserSign','endorserSign2'].forEach(function(key){
       var slot = light[key];
       if(!slot || !slot.src) return;
       slot.src = '__BN_IDB__';
@@ -150,7 +150,7 @@
       });
     });
     /* 代言人照／簽名檔：同一張圖（id 相同）才合併位置、角度等輕量欄位；圖片沿用完整版 */
-    ['endorserPhoto','endorserSign'].forEach(function(key){
+    ['endorserPhoto','endorserPhoto2','endorserSign','endorserSign2'].forEach(function(key){
       var lightSlot = light[key];
       var mergedSlot = merged[key];
       if(!lightSlot || !mergedSlot || lightSlot.id !== mergedSlot.id) return;
@@ -851,7 +851,9 @@
       character2: addPortableLayouts(global._bnCharacter2, layoutIndex),
       charPairFirst: global._bnCharPairFirst || null,
       endorserPhoto: addPortableLayouts(global._bnEndorserPhoto || null, layoutIndex),
+      endorserPhoto2: addPortableLayouts(global._bnEndorserPhoto2 || null, layoutIndex),
       endorserSign: addPortableLayouts(global._bnEndorserSign || null, layoutIndex),
+      endorserSign2: addPortableLayouts(global._bnEndorserSign2 || null, layoutIndex),
       endorserNote: addPortableLayouts(global._bnEndorserNote || {text:'', color:'', layouts:{}}, layoutIndex),
       products:(global._bnProducts||[]).map(function(p){
         return addPortableLayouts({id:p.id,src:p.src,baseSrc:p.baseSrc,ratio:p.ratio,name:p.name,
@@ -893,7 +895,9 @@
     if(state.character && state.character.src === '__BN_IDB__') return true;
     if(state.character2 && state.character2.src === '__BN_IDB__') return true;
     if(state.endorserPhoto && state.endorserPhoto.src === '__BN_IDB__') return true;
+    if(state.endorserPhoto2 && state.endorserPhoto2.src === '__BN_IDB__') return true;
     if(state.endorserSign && state.endorserSign.src === '__BN_IDB__') return true;
+    if(state.endorserSign2 && state.endorserSign2.src === '__BN_IDB__') return true;
     var bg = state.background || {};
     if(bg.legacySrc === '__BN_IDB__') return true;
     var st = bg.states || {};
@@ -1028,14 +1032,14 @@
       if(typeof global._bnRenderCharacter==='function') global._bnRenderCharacter();
       if(typeof global._bnBroadcastCharacter==='function') global._bnBroadcastCharacter();
     }
-    if('endorserPhoto' in state || 'endorserSign' in state || 'endorserNote' in state){
+    if('endorserPhoto' in state || 'endorserPhoto2' in state || 'endorserSign' in state || 'endorserSign2' in state || 'endorserNote' in state){
       /* null 代表存檔時沒有這張圖，允許還原成「移除」；輕量版的佔位符不能蓋掉真正的圖。 */
-      ['endorserPhoto','endorserSign'].forEach(function(key){
+      var endorserGlobalKeys = {endorserPhoto:'_bnEndorserPhoto', endorserPhoto2:'_bnEndorserPhoto2', endorserSign:'_bnEndorserSign', endorserSign2:'_bnEndorserSign2'};
+      Object.keys(endorserGlobalKeys).forEach(function(key){
         if(!(key in state)) return;
         var slot = state[key];
         if(slot && slot.src === '__BN_IDB__') return;
-        var globalKey = key === 'endorserPhoto' ? '_bnEndorserPhoto' : '_bnEndorserSign';
-        global[globalKey] = slot ? restorePortableLayouts(slot, layoutIndex, state.layoutManifest) : null;
+        global[endorserGlobalKeys[key]] = slot ? restorePortableLayouts(slot, layoutIndex, state.layoutManifest) : null;
       });
       if(state.endorserNote && typeof state.endorserNote === 'object'){
         var restoredNote = restorePortableLayouts(state.endorserNote, layoutIndex, state.layoutManifest) || {};

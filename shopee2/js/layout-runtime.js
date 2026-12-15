@@ -53,6 +53,13 @@
   /* 代言人照＋簽名檔＋代言人小字只放在這些版位：ddcard、IG、HBN、LPBN、Coin_pageBN、
      FB_POST、SCBN、活動總覽、SBA、AMS。首頁 LOGO 牆、AR、Search_Image、SearchICON 不放。 */
   var _bnEndorserTemplate = /^(?:ddcard|ig|hbn_|lpbn_|coin_pagebn|fb_post|scbn|活動總覽|sba_|ams\s*bn-)/i.test(fname || '');
+  /* 代言人照、簽名檔各最多 2 格：_bnEndorserPhoto/_bnEndorserPhoto2、_bnEndorserSign/_bnEndorserSign2。
+     第 1 格（photo+sign+小字）沿用原本的自動排版（arrangeEndorser／fitEndorser）；
+     第 2 格是獨立可拖曳的格子，不參與自動排版，同 _bnCharacter/_bnCharacter2 彼此獨立的做法。 */
+  function isEndorserSlotName(s){ return s === '_bnEndorserPhoto' || s === '_bnEndorserPhoto2' || s === '_bnEndorserSign' || s === '_bnEndorserSign2'; }
+  function isEndorserSignSlotName(s){ return s === '_bnEndorserSign' || s === '_bnEndorserSign2'; }
+  function isEndorserPrimarySlotName(s){ return s === '_bnEndorserPhoto' || s === '_bnEndorserSign'; }
+  var ENDORSER_LABEL_RT = {_bnEndorserPhoto:'代言人照', _bnEndorserPhoto2:'代言人照 2', _bnEndorserSign:'簽名檔', _bnEndorserSign2:'簽名檔 2'};
 
   /* IG 下方顏色遮罩暫時隱藏；只隱藏圖層，保留原始設定方便之後恢復。 */
   if(/^IG/i.test(fname||'')){
@@ -2344,7 +2351,7 @@
       if(!_bnEndorserTemplate) return;
       var ezone = getProductZone(); if(!ezone) return;
       var eslot = e.data.slot;
-      if(eslot !== '_bnEndorserPhoto' && eslot !== '_bnEndorserSign') return;
+      if(!isEndorserSlotName(eslot)) return;
       ezone.style.background = 'transparent'; ezone.style.opacity = '1';
       ezone.style.overflow = 'visible';
       if(!ezone.style.position) ezone.style.position = 'relative';
@@ -2356,7 +2363,7 @@
         if(elay) eApplied = applyEndorserBoxLayout(ebox, ezone, elay);
       }
       if(eApplied) ebox.dataset.manualLayout = '1';
-      else {
+      else if(isEndorserPrimarySlotName(eslot)){
         applyDefaultEndorserLayout(ebox, ezone);
         endorserSetDefaultBase(ebox, ezone);
         /* 照片比簽名晚到時，還沒被手動調過的簽名要跟著照片重新排一次。 */
@@ -2366,6 +2373,10 @@
           endorserSetDefaultBase(esign, ezone);
           setTimeout(function(){ postCharacterLayout(esign,{snapshotOnly:true}); }, 0);
         }
+      } else {
+        /* 第 2 張代言人照／簽名檔：不參與照片＋簽名＋小字的自動排版（arrangeEndorser／fitEndorser），
+           只給一個不壓住主要那組的預設位置，使用者自行拖曳（同 _bnCharacter/_bnCharacter2 的獨立定位）。 */
+        applyDefaultEndorser2Layout(ebox, ezone, eslot);
       }
       syncCharGradientOverlay(ebox);
       applyCharacterZ();
@@ -2421,7 +2432,8 @@
     /* 代言人照在商品前面／後面（左側清單的 ▲▼） */
     if (e.data.type === 'bn-endorser-order') {
       var ezone4 = getProductZone(); if(!ezone4) return;
-      var ephoto = ezone4.querySelector('.bn-endorser-box[data-slot="_bnEndorserPhoto"]');
+      var orderSlot = e.data.slot || '_bnEndorserPhoto';
+      var ephoto = ezone4.querySelector('.bn-endorser-box[data-slot="'+orderSlot+'"]');
       if(ephoto) ephoto.dataset.aboveMain = e.data.aboveMain ? '1' : '0';
       applyCharacterZ();
       return;
@@ -3993,16 +4005,20 @@
          src＝位置是在哪個版位調的，其他版位據此判斷要不要自動配合。
          photoRel 是舊版欄位，保留給舊暫存相容。 */
       if(box.classList.contains('bn-endorser-box')){
-        var eg = endorserGeom(zone), ebr = endorserBoxRect(box);
         data.layout.src = box._bnLayoutSrc || getCurrentBnId();
-        if(box.dataset.endorser === 'photo'){
-          data.layout.efr = endorserFrameFromRect(ebr, eg);
-        } else {
-          var ephoto = zone.querySelector('.bn-endorser-box[data-slot="_bnEndorserPhoto"]');
-          if(ephoto){
-            var epr = endorserBoxRect(ephoto), eunit = epr.height || 1;
-            data.layout.photoRel = {x:(ebr.left - epr.left) / eunit, y:(ebr.top - epr.top) / eunit, w:ebr.width / eunit};
-            data.layout.textRel = endorserSignRelFromRects(ebr, epr, eg.em);
+        /* 第 2 張代言人照／簽名檔：不是第 1 組（photo+sign+小字）的成員，不建立 efr／photoRel／textRel，
+           單純用上面已經算好的 leftPct/topPct/widthPct/heightPct（跟商品圖一樣）還原。 */
+        if(isEndorserPrimarySlotName(box.dataset.slot)){
+          var eg = endorserGeom(zone), ebr = endorserBoxRect(box);
+          if(box.dataset.endorser === 'photo'){
+            data.layout.efr = endorserFrameFromRect(ebr, eg);
+          } else {
+            var ephoto = zone.querySelector('.bn-endorser-box[data-slot="_bnEndorserPhoto"]');
+            if(ephoto){
+              var epr = endorserBoxRect(ephoto), eunit = epr.height || 1;
+              data.layout.photoRel = {x:(ebr.left - epr.left) / eunit, y:(ebr.top - epr.top) / eunit, w:ebr.width / eunit};
+              data.layout.textRel = endorserSignRelFromRects(ebr, epr, eg.em);
+            }
           }
         }
       }
@@ -4140,6 +4156,12 @@
     var signZ = Math.max(refZ, photoZ) + 8;
     if(sign) sign.style.zIndex = String(signZ);
     if(note) note.style.zIndex = String(signZ + 1);
+    /* 第 2 張代言人照／簽名檔：各自依自己的 aboveMain 跟商品比前後，蓋在第 1 組之上 */
+    var topZ = Math.max(refZ, photoZ, signZ) + 2;
+    var photo2 = zone.querySelector('.bn-endorser-box[data-slot="_bnEndorserPhoto2"]');
+    if(photo2) photo2.style.zIndex = String(photo2.dataset.aboveMain === '0' ? Math.max(1, refZ - 4) : topZ + 1);
+    var sign2 = zone.querySelector('.bn-endorser-box[data-slot="_bnEndorserSign2"]');
+    if(sign2) sign2.style.zIndex = String(topZ + 2);
   }
 
   /* 部分版位（目前是 SearchICON_PRODUCT，依檔名判斷，見 _bnSingleProductOnlyTemplate）
@@ -4237,6 +4259,23 @@
     var blk = endorserDefaultTextBlock(P, endorserNoteBaseFontSize(), ratio, null, true);
     setEndorserBoxRect(box, blk.S.left, blk.S.top, blk.S.width, blk.S.height);
   }
+  /* 第 2 張代言人照／簽名檔：不參與照片＋簽名＋小字的自動排版，只給一個跟第 1 格
+     不同角落的預設位置（同 _bnCharacter/_bnCharacter2 都用置中預設、使用者自行拖開的做法）。 */
+  function applyDefaultEndorser2Layout(box, zone, slot){
+    var area = getProductSyncArea(zone);
+    if(isEndorserSignSlotName(slot)){
+      var ratio2 = Math.max(0.1, parseFloat(box.dataset.ratio) || 2);
+      var em = endorserNoteBaseFontSize();
+      var sw = em * ENDORSER_DEFAULT_SIGN_W, sh = sw / ratio2;
+      setEndorserBoxRect(box, area.left, area.top + area.height - sh, sw, sh);
+    } else {
+      var ratio = Math.max(0.1, parseFloat(box.dataset.ratio) || 0.75);
+      var h = area.height * 0.6, w = h * ratio;
+      var maxW = area.width * 0.4;
+      if(w > maxW){ w = maxW; h = w / ratio; }
+      setEndorserBoxRect(box, area.left, area.top, w, h);
+    }
+  }
 
   /* ════ 代言人：各版位自動配合 ════
      HBN（主要指標）與 LPBN（第二指標）是編輯代言人的版位，其他版位照下面的規則自動配合：
@@ -4324,6 +4363,20 @@
   }
   function applyEndorserBoxLayout(box, zone, layout){
     if(!layout) return false;
+    if(!isEndorserPrimarySlotName(box.dataset.slot)){
+      /* 第 2 格：跟商品圖一樣純百分比還原，不依賴第 1 組的 photo/sign 相對關係 */
+      var cs2 = window.getComputedStyle(zone);
+      var zw2 = parseFloat(cs2.width) || zone.offsetWidth || 1;
+      var zh2 = parseFloat(cs2.height) || zone.offsetHeight || 1;
+      var area2 = layout.syncAreaMode ? getProductSyncArea(zone) : {left:0, top:0, width:zw2, height:zh2};
+      var l2 = layout.leftPct !== undefined ? area2.left + layout.leftPct * area2.width : layout.left;
+      var t2 = layout.topPct !== undefined ? area2.top + layout.topPct * area2.height : layout.top;
+      var w2 = layout.widthPct !== undefined ? layout.widthPct * area2.width : layout.width;
+      var h2 = layout.heightPct !== undefined ? layout.heightPct * area2.height : layout.height;
+      if(!isFinite(l2) || !isFinite(t2) || !(w2 > 0) || !(h2 > 0)) return false;
+      setEndorserBoxRect(box, l2, t2, w2, h2);
+      return true;
+    }
     var g = endorserGeom(zone), info = endorserSrcInfo(layout);
     if(box.dataset.endorser === 'photo'){
       var f = layout.efr && layout.efr.v ? JSON.parse(JSON.stringify(layout.efr)) : null;
@@ -4419,10 +4472,10 @@
   function createEndorserBox(slot, data, zone){
     var box = createCharBox(slot, data, zone);
     box.classList.add('bn-endorser-box');
-    box.dataset.endorser = slot === '_bnEndorserSign' ? 'sign' : 'photo';
+    box.dataset.endorser = isEndorserSignSlotName(slot) ? 'sign' : 'photo';
     box.dataset.rotate = String(Number(data.rotate) || 0);
-    if(slot === '_bnEndorserSign') box.dataset.noGradient = '1';
-    box.title = slot === '_bnEndorserSign' ? '簽名檔' : '代言人照';
+    if(isEndorserSignSlotName(slot)) box.dataset.noGradient = '1';
+    box.title = ENDORSER_LABEL_RT[slot] || (isEndorserSignSlotName(slot) ? '簽名檔' : '代言人照');
     box.querySelectorAll('[data-corner]').forEach(function(h){ h.style.background = ENDORSER_COLOR; });
     var img = box.querySelector('img');
     if(img) img.addEventListener('load', function(){ refreshEndorserNoteColorSoon(); });
@@ -4454,12 +4507,17 @@
     }
     function finishDrag(){
       if(drag && drag.changed){
-        endorserMarkManual();
-        postCharacterLayout(box);
-        /* 代言人照動了、簽名檔與小字沒動：兩者相對照片的位置變了，重新回報，
-           連動的版位才會排成一樣的相對位置。簽名檔動了則重報小字。 */
-        if(box.dataset.endorser === 'photo') repostEndorserCompanions();
-        else repostEndorserNote();
+        if(isEndorserPrimarySlotName(box.dataset.slot)){
+          endorserMarkManual();
+          postCharacterLayout(box);
+          /* 代言人照動了、簽名檔與小字沒動：兩者相對照片的位置變了，重新回報，
+             連動的版位才會排成一樣的相對位置。簽名檔動了則重報小字。 */
+          if(box.dataset.endorser === 'photo') repostEndorserCompanions();
+          else repostEndorserNote();
+        } else {
+          /* 第 2 張代言人照／簽名檔：獨立定位，不影響第 1 組的自動排版狀態 */
+          postCharacterLayout(box);
+        }
       }
       drag = null;
       box.style.outline = '2px solid transparent';
@@ -4525,10 +4583,14 @@
       box.dataset.manualLayout = '1';
       setEndorserBoxRect(box, cx - w / 2, cy - bh / 2, w, bh);
       afterChange();
-      endorserMarkManual();
-      postCharacterLayout(box);
-      if(box.dataset.endorser === 'photo') repostEndorserCompanions();
-      else repostEndorserNote();
+      if(isEndorserPrimarySlotName(box.dataset.slot)){
+        endorserMarkManual();
+        postCharacterLayout(box);
+        if(box.dataset.endorser === 'photo') repostEndorserCompanions();
+        else repostEndorserNote();
+      } else {
+        postCharacterLayout(box);
+      }
     }, {passive:false});
 
     if(!rotHandle) return;
@@ -4616,15 +4678,20 @@
       img.style.transform = '';
       syncCharGradientOverlay(box);
       /* 每個版位都會各自收到同一張新圖並自己換算框，只回報位置、不觸發方橫連動，
-         否則幾個版位同時回報會互相覆蓋。簽名檔／小字不跟著照片移動，只更新相對位置。 */
-      var uzone = getProductZone();
-      if(uzone){
-        endorserRefreshBases(uzone, box.dataset.endorser === 'photo' ? null : {sign:true, note:true});
-        arrangeEndorser();
+         否則幾個版位同時回報會互相覆蓋。簽名檔／小字不跟著照片移動，只更新相對位置。
+         第 2 張照片／簽名獨立定位，不參與這組的自動排版與基準追蹤。 */
+      if(isEndorserPrimarySlotName(box.dataset.slot)){
+        var uzone = getProductZone();
+        if(uzone){
+          endorserRefreshBases(uzone, box.dataset.endorser === 'photo' ? null : {sign:true, note:true});
+          arrangeEndorser();
+        }
+        postCharacterLayout(box, {snapshotOnly:true});
+        if(box.dataset.endorser === 'photo') repostEndorserCompanions({snapshotOnly:true});
+        else repostEndorserNote({snapshotOnly:true});
+      } else {
+        postCharacterLayout(box, {snapshotOnly:true});
       }
-      postCharacterLayout(box, {snapshotOnly:true});
-      if(box.dataset.endorser === 'photo') repostEndorserCompanions({snapshotOnly:true});
-      else repostEndorserNote({snapshotOnly:true});
     }
     tmp.onload = function(){
       if(window.requestAnimationFrame) window.requestAnimationFrame(apply); else apply();

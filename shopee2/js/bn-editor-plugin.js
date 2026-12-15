@@ -175,19 +175,23 @@
        只有兩個人物都存在時才有意義，這時候兩者一定緊鄰在一起、不會被商品
        插在中間（商品這時本來就完全不顯示，跟商品比前後沒有意義）。 */
     window._bnCharPairFirst = window._bnCharPairFirst || '_bnCharacter';
-    /* 代言人：代言人照、簽名檔各一個欄位（結構同人物圖，另有 meta.rotate／baseSrc），
-       代言人小字 {text,color,layouts:{bnid:layout}}。 */
+    /* 代言人：代言人照、簽名檔各最多 2 個欄位（結構同人物圖，另有 meta.rotate／baseSrc）。
+       _bnEndorserPhoto/_bnEndorserPhoto2、_bnEndorserSign/_bnEndorserSign2 兩兩同結構，
+       跟 _bnCharacter/_bnCharacter2 的作法一致。
+       代言人小字 {text,color,layouts:{bnid:layout}}，固定只有 1 份，不隨照片張數增加。 */
     window._bnEndorserPhoto = window._bnEndorserPhoto || null;
+    window._bnEndorserPhoto2 = window._bnEndorserPhoto2 || null;
     window._bnEndorserSign = window._bnEndorserSign || null;
+    window._bnEndorserSign2 = window._bnEndorserSign2 || null;
     window._bnEndorserNote = window._bnEndorserNote || {text:'', color:'', layouts:{}};
 
     /* 曝光資源已移除一般人物圖上傳；保留舊訊息相容，但不計入新排版。 */
     function getCharacterCount(){ return 0; }
     function hasEndorserImage(){
-      return !!(window._bnEndorserPhoto || window._bnEndorserSign);
+      return !!(window._bnEndorserPhoto || window._bnEndorserPhoto2 || window._bnEndorserSign || window._bnEndorserSign2);
     }
     function getEndorserImageCount(){
-      return window._bnEndorserPhoto ? 1 : 0;
+      return (window._bnEndorserPhoto ? 1 : 0) + (window._bnEndorserPhoto2 ? 1 : 0);
     }
     /* 只有代言人照占品數；簽名檔不限制商品顯示件數。 */
     function productLimitActive(){
@@ -514,7 +518,7 @@
           product.layouts[key] = cloned;
           broadcastTo(key, {type:'bn-product-layout-apply', id:product.id, layout:cloned});
         });
-        ['_bnCharacter','_bnCharacter2','_bnEndorserPhoto','_bnEndorserSign'].forEach(function(slotKey){
+        ['_bnCharacter','_bnCharacter2','_bnEndorserPhoto','_bnEndorserPhoto2','_bnEndorserSign','_bnEndorserSign2'].forEach(function(slotKey){
           var slot=window[slotKey];if(!slot)return;
           if(!slot.layouts)slot.layouts={};
           var ref=findLockedProductLayout(slot,key);
@@ -1612,8 +1616,18 @@
        上傳與工單匯入不烘貼地陰影，編輯視窗也把「加 / 編輯影子」藏起來。
        旋轉沿用商品的管線（baseSrc → 旋轉 → 裁透明邊），影子設定一律關閉。
        畫布規則（預設位置、前後順序、小字字級與黑白字）在 layout-runtime.js。 */
-    var ENDORSER_SLOTS = ['_bnEndorserPhoto', '_bnEndorserSign'];
-    var ENDORSER_LABEL = {_bnEndorserPhoto:'代言人照', _bnEndorserSign:'簽名檔'};
+    var ENDORSER_SLOTS = ['_bnEndorserPhoto', '_bnEndorserPhoto2', '_bnEndorserSign', '_bnEndorserSign2'];
+    var ENDORSER_LABEL = {_bnEndorserPhoto:'代言人照', _bnEndorserPhoto2:'代言人照 2', _bnEndorserSign:'簽名檔', _bnEndorserSign2:'簽名檔 2'};
+    var ENDORSER_PHOTO_SLOTS = ['_bnEndorserPhoto', '_bnEndorserPhoto2'];
+    var ENDORSER_SIGN_SLOTS = ['_bnEndorserSign', '_bnEndorserSign2'];
+    function isEndorserPhotoSlot(slotKey){ return ENDORSER_PHOTO_SLOTS.indexOf(slotKey) !== -1; }
+    function isEndorserSignSlot(slotKey){ return ENDORSER_SIGN_SLOTS.indexOf(slotKey) !== -1; }
+    /* 上傳／工單匯入都固定填最前面的空位；兩格都滿時回傳 null（上層顯示已達上限）。 */
+    function firstEmptyEndorserSlot(kind){
+      var slots = kind === 'sign' ? ENDORSER_SIGN_SLOTS : ENDORSER_PHOTO_SLOTS;
+      for(var i = 0; i < slots.length; i++) if(!window[slots[i]]) return slots[i];
+      return null;
+    }
     /* 曝光資源的代言人／簽名檔小字：最多 10 字＝兩排、每排 5 字（中文 1、英數 0.5），同 MSBN 簽名小字。
        手打／貼上超過會直接擋住；工單帶入或輸入法漏網的超字保留原文、標紅並擋下載（同其他文字欄位）。 */
     var ENDORSER_NOTE_LINE_MAX = 5;
@@ -1644,7 +1658,7 @@
       if(!slot) return {type:'bn-endorser-remove', slot:slotKey};
       return {type:'bn-endorser-add', slot:slotKey, id:slot.id, src:slot.src, ratio:slot.ratio,
         layoutById:slot.layouts || null,
-        aboveMain: slotKey === '_bnEndorserPhoto' ? slot.aboveMain === true : true,
+        aboveMain: isEndorserPhotoSlot(slotKey) ? slot.aboveMain === true : true,
         rotate:(slot.meta && slot.meta.rotate) || 0};
     }
     function endorserNoteMessage(){
@@ -1701,9 +1715,9 @@
     /* 簽名檔沿用商品的 autoTrim（依四角底色裁掉留白）。 */
     function makeEndorserSlotFromSrc(slotKey, src, name, prev){
       return loadImg(src).then(function(img){
-        var trimmed = slotKey === '_bnEndorserSign' ? autoTrim(img) : endorserAlphaTrim(img);
+        var trimmed = isEndorserSignSlot(slotKey) ? autoTrim(img) : endorserAlphaTrim(img);
         return {
-          id: prev ? prev.id : ((slotKey === '_bnEndorserSign' ? 'endorser_sign_' : 'endorser_photo_') + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
+          id: prev ? prev.id : ((isEndorserSignSlot(slotKey) ? 'endorser_sign_' : 'endorser_photo_') + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
           src: trimmed.src, baseSrc: trimmed.src, ratio: trimmed.ratio || 1,
           name: name || ENDORSER_LABEL[slotKey],
           aboveMain: prev ? prev.aboveMain === true : false, /* 預設在商品後面（同 MSBN） */
@@ -1941,7 +1955,8 @@
     }
     function buildEndorserRowEl(slotKey){
       var slot = window[slotKey];
-      var isPhoto = slotKey === '_bnEndorserPhoto';
+      var isPhoto = isEndorserPhotoSlot(slotKey);
+      var isSlot1 = slotKey === '_bnEndorserPhoto' || slotKey === '_bnEndorserSign';
       var row = document.createElement('div');
       row.className = 'bn-prod-item bn-endorser-item';
       row.style.flexWrap = 'wrap'; row.style.gap = '4px';
@@ -1973,7 +1988,7 @@
           if(!window[slotKey]) return;
           window[slotKey].aboveMain = v;
           renderEndorserUI();
-          broadcast({type:'bn-endorser-order', aboveMain:v});
+          broadcast({type:'bn-endorser-order', slot:slotKey, aboveMain:v});
           markStateDirty();
         }
         up.addEventListener('click', function(){ setAbove(true); });
@@ -2008,10 +2023,12 @@
       });
       row.appendChild(rotWrap);
 
-      var swapBtn = document.createElement('button'); swapBtn.textContent = '⇄';
-      swapBtn.title = isPhoto ? '自動判斷錯了：改成簽名檔（跟簽名檔對調）' : '自動判斷錯了：改成代言人照（跟代言人照對調）';
-      swapBtn.addEventListener('click', swapEndorserSlots);
-      row.appendChild(swapBtn);
+      if(isSlot1){
+        var swapBtn = document.createElement('button'); swapBtn.textContent = '⇄';
+        swapBtn.title = isPhoto ? '自動判斷錯了：改成簽名檔（跟簽名檔對調）' : '自動判斷錯了：改成代言人照（跟代言人照對調）';
+        swapBtn.addEventListener('click', swapEndorserSlots);
+        row.appendChild(swapBtn);
+      }
 
       var rmBtn = document.createElement('button'); rmBtn.textContent = '移除'; rmBtn.className = 'rm';
       rmBtn.addEventListener('click', function(){
@@ -2154,12 +2171,20 @@
       var photoBtn = document.getElementById('bn-endorser-photo-btn');
       var signBtn = document.getElementById('bn-endorser-sign-btn');
       if(photoBtn){
-        photoBtn.textContent = window._bnEndorserPhoto ? '⟳ 更換代言人照' : '＋ 上傳代言人照';
+        var photoFull = !firstEmptyEndorserSlot('photo');
+        photoBtn.textContent = photoFull ? '代言人照已達上限（2 張）' : (window._bnEndorserPhoto ? '＋ 新增代言人照' : '＋ 上傳代言人照');
         photoBtn.classList.toggle('has-img', !!window._bnEndorserPhoto);
+        photoBtn.disabled = photoFull;
+        photoBtn.style.opacity = photoFull ? '0.4' : '1';
+        photoBtn.style.cursor = photoFull ? 'not-allowed' : 'pointer';
       }
       if(signBtn){
-        signBtn.textContent = window._bnEndorserSign ? '⟳ 更換簽名檔' : '＋ 上傳簽名檔';
+        var signFull = !firstEmptyEndorserSlot('sign');
+        signBtn.textContent = signFull ? '簽名檔已達上限（2 張）' : (window._bnEndorserSign ? '＋ 新增簽名檔' : '＋ 上傳簽名檔');
         signBtn.classList.toggle('has-img', !!window._bnEndorserSign);
+        signBtn.disabled = signFull;
+        signBtn.style.opacity = signFull ? '0.4' : '1';
+        signBtn.style.cursor = signFull ? 'not-allowed' : 'pointer';
       }
       var list = document.getElementById('bn-endorser-list');
       if(list){
@@ -2171,16 +2196,21 @@
       renderEndorserNoteUI();
       if(typeof renderProdList === 'function') renderProdList();
     }
-    function initEndorserUpload(slotKey){
-      var key = slotKey === '_bnEndorserSign' ? 'sign' : 'photo';
-      var btn = document.getElementById('bn-endorser-' + key + '-btn');
-      var inp = document.getElementById('bn-endorser-' + key + '-inp');
+    /* kind: 'photo' 或 'sign'；永遠填最前面的空位（最多 2 格），兩格都滿時按鈕已停用不會觸發到這裡。 */
+    function initEndorserUpload(kind){
+      var btn = document.getElementById('bn-endorser-' + kind + '-btn');
+      var inp = document.getElementById('bn-endorser-' + kind + '-inp');
       if(!btn || !inp) return;
-      btn.addEventListener('click', function(){ inp.click(); });
+      btn.addEventListener('click', function(){
+        if(!firstEmptyEndorserSlot(kind)) return;
+        inp.click();
+      });
       inp.addEventListener('change', function(){
         var file = this.files && this.files[0];
         this.value = '';
         if(!file) return;
+        var slotKey = firstEmptyEndorserSlot(kind);
+        if(!slotKey) return;
         readFile(file).then(function(src){
           return makeEndorserSlotFromSrc(slotKey, src, file.name, window[slotKey]);
         }).then(function(slot){
@@ -2271,7 +2301,7 @@
         '    <textarea id="bn-endorser-note-inp" rows="2" data-limit="10" placeholder="最多 10 字，每排 5 字（Enter 換第二排）"></textarea>',
         '    <div class="bn-endorser-note-color"><span>字色</span><button type="button" id="bn-endorser-note-auto" class="on" title="依小字底下的顏色自動用黑字或白字（同 MSBN）">自動黑白</button><input type="color" id="bn-endorser-note-color" value="#111827" title="手動指定字色"></div>',
         '  </div>',
-        '  <div id="bn-endorser-hint" class="bn-endorser-hint">商品與代言人照各算 1 品，合計最多 3 品；簽名檔、代言人小字不占品數。有代言人照時可顯示 2 件商品；只有簽名檔時仍可顯示 3 件商品。只放在 ddcard、IG、HBN、LPBN、Coin、FB POST、SCBN、活動總覽、SBA、AMS。代言人照、簽名檔、小字各自拖曳；簽名檔和小字以代言人照為基準連動到其他版位，三者在每個版位都一樣靠近。</div>',
+        '  <div id="bn-endorser-hint" class="bn-endorser-hint">商品、代言人照（最多 2 張，各算 1 品）合計最多顯示 3 品；簽名檔（最多 2 張）、代言人小字不占品數。代言人照、簽名檔最多各上傳 2 張。只放在 ddcard、IG、HBN、LPBN、Coin、FB POST、SCBN、活動總覽、SBA、AMS。代言人照、簽名檔、小字各自拖曳；其他版位比照各版位的％連動。</div>',
         '</div>',
         '<div class="s-section" style="margin-top:8px">背景圖</div>',
         '<div class="bn-section">',
@@ -2289,8 +2319,8 @@
       if(target)scroll.insertBefore(sec,target);else scroll.appendChild(sec);
       document.getElementById('bn-prod-open-btn').addEventListener('click',openModal);
       buildModal();
-      initEndorserUpload('_bnEndorserPhoto');
-      initEndorserUpload('_bnEndorserSign');
+      initEndorserUpload('photo');
+      initEndorserUpload('sign');
       initEndorserNoteUI();
       renderEndorserUI();
 
