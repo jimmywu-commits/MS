@@ -8038,7 +8038,7 @@ body.tutorial-msbn #canvas-area{min-height:100vh;overflow:visible;}
 <script src="JS/dependency-loader.js?v=20261113-newboda1"></script>
 <script src="JS/render-config.js"></script>
 <script src="core/core-engine.js?v=blocks-3ec52f540c9f0281"></script>
-<script src="core/schema-renderer.js?v=20261215-b33color"></script>
+<script src="core/schema-renderer.js?v=20261215-manualtext"></script>
 <script src="shadow-module/shadow-plugin.js?v=20261019-shadow3"></script>
 <script src="JS/image-layout.js?v=20261118-fill7"></script>
 <script src="JS/editor-plugin.js?v=20261209-shadow-toggle"></script>
@@ -21491,8 +21491,8 @@ function dynamicRowRowsForColumn(col) {
   if (col && isFixedFiveRowDLayout(col.blockId)) return [0, 1, 2, 3, 4];
   return [];
 }
-/* 手動換背景色代表配色情境已改變：促標不保留先前的手動覆寫，
-   重新以副標色為底；深色底用白字，淡色底用新的畫布背景色。 */
+/* 手動換背景色代表配色情境已改變：促標底色回到自動、重新以副標色為底；
+   促標字色只有在沒手動選過時才跟著自動（深色底白字、淡色底用新的畫布背景色）。 */
 function relinkImportPromoColorsToBackground() {
   /* 使用者換了背景色：暫存檔配色鎖就此失效並清掉。以前鎖會留在 localStorage 直到下一份工單，
      換回同一個底色時又突然生效（而且內容早已被自動色洗掉），還會把取色工具的「還原建議色」擋回去。 */
@@ -21500,7 +21500,7 @@ function relinkImportPromoColorsToBackground() {
   /* 換底前排程中的文字色補送不要再送（會把新底色的自動配色蓋回舊色）。 */
   _exposurePaletteKeySeq = {};
   importTheme.promoBg = '';
-  importTheme.promoText = '';
+  /* 促標字色若是使用者手動選的，換背景也保留（手動優先）；沒手動選過本來就是自動色。 */
   /* 圓標底色（跟副標角色，且必須避開 CTA）也一樣，換背景時回到自動。 */
   importTheme.badgeBg = '';
   /* CTA 底色同樣回到自動：曝光資源換背景時會重算 CTA、背景色工具換底色時會清除手動覆寫，
@@ -21553,11 +21553,14 @@ function importRenderOpts(editable, mode, col) {
     warnTextAuto: !colorState.warnText,
     itemText: colorState.itemText || linkedDefaults.itemText,
     /* 促標字色未手動選色時：深色底用白字，淡色底跟畫布背景色。 */
-    promoTextAuto: !colorState.promoText, bgScope: 'msbn-d' };
+    promoTextAuto: !colorState.promoText,
+    /* 圓標字色手動選色後以手動為主，不再被自動黑／白建議覆寫。 */
+    badgeTextAuto: !colorState.badgeText, bgScope: 'msbn-d' };
   IMPORT_COLOR_ITEMS.forEach(function (it) {
     /* badgeBg 已經過「不得與 CTA 同色」的最終裁決，不能再被原始手動值蓋回去。 */
     if (it.key === 'bg' || it.key === 'cardBg' || it.key === 'badgeBg') return;
-    if (colorState[it.key]) theme[it.key] = colorState[it.key];
+    /* 沒有 # 的色號（例如 ff0000）先補上，否則畫布 CSS 無效。 */
+    if (colorState[it.key]) theme[it.key] = importNormalizeHex(colorState[it.key]) || colorState[it.key];
   });
   return {
     editable: editable !== false,

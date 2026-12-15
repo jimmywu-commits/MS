@@ -778,7 +778,7 @@
     if (role === 'promoText' && /^msbn_C_1_[45]$/i.test(themeSchemaId)) {
       var copySurface = msbnCardSurfaceOf(opts, data, fieldPrefix, theme);
       var explicitPromo = !theme.promoTextAuto && theme.promoText && String(theme.promoText).trim();
-      return explicitPromo ? readableTextColor(explicitPromo, copySurface) : autoTextColorOn(copySurface);
+      return explicitPromo || autoTextColorOn(copySurface);
     }
     /* 促標預設字色由目前促標底色的明暗連動決定；明確選色時沿用全域覆寫。 */
     var v = theme[role];
@@ -790,6 +790,9 @@
     /* 2026-11-30（反饋V5）：促標字色「手動選色」一律照選的顏色，不再因對比不足被換回 #121827
        （原本選好顏色後畫布立刻改回深字、色盤也跟著跳回，看起來像換不了色）。自動色才走下面的對比保護。 */
     if (role === 'promoText' && !theme.promoTextAuto && roleColor) return roleColor;
+    /* 圓標字色同上：手動選色就照選的顏色，自動黑／白建議不再覆寫。
+       只有呼叫端明確標示 badgeTextAuto=false 才算手動，其他呼叫端維持原本的對比保護。 */
+    if (role === 'badgeText' && theme.badgeTextAuto === false && roleColor) return roleColor;
     if (role === 'promoText' || role === 'badgeText' || role === 'ctaText') {
       var surfaceRole = role === 'promoText' ? 'promoBg' : (role === 'badgeText' ? 'badgeBg' : 'ctaBg');
       var shapeSurface = roleSurfaceForLayer(layer, surfaceRole, opts, data, fieldPrefix);
