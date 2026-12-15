@@ -1957,7 +1957,14 @@
         pzone.style.setProperty('background-color','#fff','important');
         pzone.style.setProperty('background-image','none','important');
       }
-      pzone.style.overflow = 'visible'; pzone.style.position = 'relative';
+      /* Campaign Card／首頁LOGO牆的商品範圍下面緊接著白底 LOGO 圓角條（跟
+         Campaign Card 還有文案區），這些背景都是不透明的，唯獨文案本身沒有
+         自己的底色——商品圖被使用者手動放大過頭時，若跟其他版位一樣維持
+         overflow:visible，溢出的圖會直接穿過 LOGO 條、從文案文字後面透出來
+         （見使用者回報截圖）。這兩個版位改成 hidden，讓商品圖最多裁到商品
+         範圍本身的框（跟 LOGO 範圍已經用 overflow:hidden 一樣的做法），避免
+         放大時跑到 LOGO／文案底下。 */
+      pzone.style.overflow = (_bnCampaignCardTemplate || _bnHomepageLogoWallTemplate) ? 'hidden' : 'visible'; pzone.style.position = 'relative';
       var box = document.createElement('div');
       box.className = 'bn-prod-box'; box.dataset.id = e.data.id;
       if (_bnCampaignCardTemplate && e.data.id === 'campaign-card-workorder-product') {
