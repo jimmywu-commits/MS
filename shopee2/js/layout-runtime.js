@@ -1214,7 +1214,7 @@
     /* 跟 bnLogoShownSrc 的 capsuleLayout 判斷同一條規則：首頁LOGO牆／
        Campaign Card 本來就有膠囊外框（zone 本身就是），不需要再包一層固定外框。 */
     var capsuleLayout = /首頁logo牆|campaign_card/i.test(fname || '');
-    return !!(lg && lg.plate && lg.plateSrc && !capsuleLayout);
+    return !!(lg && lg.plate && lg.src && !capsuleLayout);
   }
   /* 跟 BNLogoTrim.plate() 同一套 padding／圓角算法，兩邊要一起改。 */
   function _bnPlateBoxFromContentSize(w, h, shape){
@@ -1234,7 +1234,56 @@
   }
   /* 依原圖「原始」尺寸算一次固定外框的大小／圓角／內層 LOGO 位置大小，
      之後滾輪縮放只改內層 LOGO，不會再重算外框。 */
-  function _bnBuildPlatedLogoWrap(lg, onReady){
+  function _bnFitPlatedLogo(wrap, maxW, maxH, position){
+    if(!wrap._bnPlateBox || !(maxW > 0 && maxH > 0)) return;
+    var box = wrap._bnPlateBox;
+    var scale = Math.min(maxW / box.cw, maxH / box.ch);
+    wrap.style.width = box.cw * scale + 'px';
+    wrap.style.height = box.ch * scale + 'px';
+    var logo = wrap.firstElementChild;
+    var w = logo.naturalWidth * scale;
+    var h = logo.naturalHeight * scale;
+    var rect = _bnLogoEditorRect(box.dx * scale, box.dy * scale, w, h, position);
+    logo.style.left = rect.left + 'px';
+    logo.style.top = rect.top + 'px';
+    logo.style.width = rect.width + 'px';
+    logo.style.height = rect.height + 'px';
+  }
+  function _bnLogoEditorRect(left, top, width, height, position){
+    var zoom = position && Number(position.zoom);
+    if(!(zoom > 0) || !isFinite(zoom)) zoom = 1;
+    var dx = position && isFinite(position.offsetX) ? Number(position.offsetX) : 0;
+    var dy = position && isFinite(position.offsetY) ? Number(position.offsetY) : 0;
+    return {
+      left: left + ((1 - zoom) / 2 + dx) * width,
+      top: top + ((1 - zoom) / 2 + dy) * height,
+      width: width * zoom,
+      height: height * zoom
+    };
+  }
+  function _bnApplyLogoEditorPosition(img, zone, left, top, width, height, position){
+    if(!position || !(width > 0 && height > 0)) return;
+    if(position.zoom === 1 && !position.offsetX && !position.offsetY) return;
+    var rect = _bnLogoEditorRect(left, top, width, height, position);
+    zone.style.overflow = 'hidden';
+    img.style.position = 'absolute';
+    img.style.transform = 'none';
+    img.style.maxWidth = 'none';
+    img.style.maxHeight = 'none';
+    img.style.left = rect.left + 'px';
+    img.style.top = rect.top + 'px';
+    img.style.width = rect.width + 'px';
+    img.style.height = rect.height + 'px';
+  }
+  function _bnApplyCenteredLogoEditorPosition(img, zone, position, limitToOriginalSize){
+    if(!position || !img.naturalWidth || !img.naturalHeight) return;
+    var zoneW = zone.clientWidth, zoneH = zone.clientHeight;
+    var scale = Math.min(zoneW / img.naturalWidth, zoneH / img.naturalHeight);
+    if(limitToOriginalSize) scale = Math.min(scale, 1);
+    var w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+    _bnApplyLogoEditorPosition(img, zone, (zoneW - w) / 2, (zoneH - h) / 2, w, h, position);
+  }
+  function _bnBuildPlatedLogoWrap(lg, zone, onReady){
     var wrap = document.createElement('div');
     wrap.className = 'bn-logo-plate-wrap';
     wrap.style.cssText = 'position:relative;overflow:hidden;flex-shrink:0;max-width:100%;max-height:100%;';
@@ -1244,23 +1293,20 @@
     img.onload = function(){
       var w = img.naturalWidth, h = img.naturalHeight;
       var shape = lg.shape === 'horizontal' ? 'horizontal' : 'square';
-      var box = _bnPlateBoxFromContentSize(w, h, shape);
-      wrap.style.width = box.cw + 'px';
-      wrap.style.height = box.ch + 'px';
+      if(!(w > 0 && h > 0) || wrap.parentNode !== zone) return;
+      wrap._bnPlateBox = _bnPlateBoxFromContentSize(w, h, shape);
       wrap.style.borderRadius = shape === 'horizontal' ? '9999px' : '50%';
       wrap.style.backgroundColor = lg.plateColor || '#fff';
-      img.style.left = box.dx + 'px';
-      img.style.top = box.dy + 'px';
-      img.style.width = w + 'px';
-      img.style.height = h + 'px';
+      if(onReady) onReady();
+      else _bnFitPlatedLogo(wrap, zone.clientWidth, zone.clientHeight, lg.editorPosition);
       if(typeof window._siRelayout === 'function'){
         if(document.fonts && document.fonts.ready) document.fonts.ready.then(function(){ window._siRelayout(); });
         else setTimeout(window._siRelayout, 150);
       }
-      if(onReady) onReady();
     };
-    img.src = lg.src;
     wrap.appendChild(img);
+    zone.appendChild(wrap);
+    img.src = lg.src;
     return wrap;
   }
   /* 其他版位同步過來時套用：依百分比（相對於這個版位自己的 logo 範圍）換算
@@ -1275,8 +1321,12 @@
     var S = _bnLogoZoneScale(zone);
     var zr = zone.getBoundingClientRect();
     var zw = zr.width / S, zh = zr.height / S;
-    var w = layout.widthPct * zw, h = layout.heightPct * zh;
-    var left = layout.leftPct * zw, top = layout.topPct * zh;
+    var w = layout.widthPct * zw;
+    /* 畫布間連動依原圖比例保留縮放，並對準原來的垂直中心。 */
+    var natRatio = (img.naturalWidth && img.naturalHeight) ? img.naturalWidth / img.naturalHeight : 0;
+    var h = natRatio > 0 ? w / natRatio : layout.heightPct * zh;
+    var left = layout.leftPct * zw;
+    var top = (layout.topPct + layout.heightPct / 2) * zh - h / 2;
     var wrap = img.closest && img.closest('.bn-logo-plate-wrap');
     zone.style.overflow = 'hidden';
     img.dataset.manualLayout = '1';
@@ -1559,6 +1609,11 @@
       }
       ['logo範圍','LOGO範圍'].forEach(function(n){ if(!zone){ var z=document.querySelector('.'+n); if(z) zone=z; } });
       if (!zone) return;
+      var savedLogoLayout = _bnSingleLogoTemplate && (
+        (_bnCampaignCardTemplate && _bnCampaignCardLogoAsset &&
+          _bnCampaignCardLogoAsset.layoutById && _bnCampaignCardLogoAsset.layoutById[getCurrentBnId()]) ||
+        (e.data.logoLayoutById && e.data.logoLayoutById[getCurrentBnId()])
+      );
 
       /* .bn-logo-plate-wrap 是加圓邊底色時包住 LOGO 的固定外框，要連著一起
          移除，否則外框會變成孤兒節點一直留在版位裡（看起來像疊了好幾層）。 */
@@ -1659,8 +1714,9 @@
         function relayout(){
           var widths = imgs.map(function(item){
             var isWrap = item.classList && item.classList.contains('bn-logo-plate-wrap');
-            var nw = isWrap ? (parseFloat(item.style.width) || 0) : item.naturalWidth;
-            var nh = isWrap ? (parseFloat(item.style.height) || 0) : item.naturalHeight;
+            var box = isWrap && item._bnPlateBox;
+            var nw = box ? box.cw : item.naturalWidth;
+            var nh = box ? box.ch : item.naturalHeight;
             var ratio = nw && nh ? nw / nh : 1;
             return Math.min(logoMaxW, Math.max(1, Math.round(logoFitH * ratio)));
           });
@@ -1678,11 +1734,8 @@
             item.style.top = '50%';
             item.style.transform = 'translateY(-50%)';
             if(isWrap){
-              /* 外框自己已經靠 aspect-ratio 鎖住底色圓／膠囊的比例與固定尺寸
-                 （見 _bnBuildPlatedLogoWrap），這裡只負責縮小（不放大）去配合排版寬度，
-                 不能直接覆蓋 width/height，否則圓邊底色會被拉伸變形。 */
-              item.style.maxWidth = Math.min(widths[i], parseFloat(item.style.width) || widths[i]) + 'px';
-              item.style.maxHeight = '100%';
+              /* 外框與內層原圖用同一個縮放比例，才能在 50px 高的橫版完整顯示。 */
+              _bnFitPlatedLogo(item, widths[i], zoneH, logosToPlace[i].editorPosition);
             } else {
               item.style.width = widths[i] + 'px';
               item.style.height = 'auto';
@@ -1691,6 +1744,12 @@
               item.style.objectFit = 'contain';
               item.style.objectPosition = alignMode === 'center' ? 'center center' : 'left center';
               item.style.pointerEvents = 'none';
+              if(!savedLogoLayout && item.naturalWidth && item.naturalHeight){
+                var fitWidth = Math.min(widths[i], zoneH * item.naturalWidth / item.naturalHeight);
+                var fitHeight = fitWidth * item.naturalHeight / item.naturalWidth;
+                _bnApplyLogoEditorPosition(item, zone, Math.round(x) + (alignMode === 'center' ? (widths[i] - fitWidth) / 2 : 0),
+                  (zoneH - fitHeight) / 2, fitWidth, fitHeight, logosToPlace[i].editorPosition);
+              }
             }
             item.style.display = 'block';
             x += widths[i] + gap;
@@ -1698,14 +1757,14 @@
         }
         logosToPlace.forEach(function(lg){
           if(_bnLogoPlateActive(lg)){
-            var wrap = _bnBuildPlatedLogoWrap(lg, relayout);
+            var wrap = _bnBuildPlatedLogoWrap(lg, zone, relayout);
             imgs.push(wrap);
-            zone.appendChild(wrap);
             return;
           }
           var img = new Image(); img.className = 'bn-logo-img';
           if(bnLogoRoundCss(lg)) img.style.borderRadius = '10px';
           img.onload = relayout;
+          img.onerror = relayout;
           img.src = bnLogoShownSrc(lg);
           imgs.push(img);
           zone.appendChild(img);
@@ -1723,12 +1782,13 @@
         zone.style.transformOrigin = '';
         var sqLg = logos[0];
         if(_bnLogoPlateActive(sqLg)){
-          zone.appendChild(_bnBuildPlatedLogoWrap(sqLg));
+          _bnBuildPlatedLogoWrap(sqLg, zone);
         } else {
         var sqImg = new Image(); sqImg.className = 'bn-logo-img';
         var sqRoundCss = bnLogoRoundCss(sqLg);
         sqImg.style.cssText = 'max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;object-position:center center;pointer-events:none;display:block;flex-shrink:1;'+sqRoundCss;
         sqImg.onload = function(){
+          if(sqImg.parentNode !== zone || sqImg.dataset.manualLayout === '1') return;
           var isWideLogo = sqImg.naturalWidth > sqImg.naturalHeight;
           if(isWideLogo){
             sqImg.style.width = '100%';
@@ -1741,6 +1801,7 @@
             sqImg.style.maxWidth = '100%';
             sqImg.style.maxHeight = '100%';
           }
+          _bnApplyCenteredLogoEditorPosition(sqImg, zone, sqLg.editorPosition, !isWideLogo);
           if(typeof window._siRelayout === 'function'){
             if(document.fonts && document.fonts.ready){
               document.fonts.ready.then(function(){ window._siRelayout(); });
@@ -1766,7 +1827,7 @@
         zone.style.transformOrigin = '';
         var lg0 = logos[0];
         if(_bnLogoPlateActive(lg0)){
-          zone.appendChild(_bnBuildPlatedLogoWrap(lg0));
+          _bnBuildPlatedLogoWrap(lg0, zone);
         } else {
         var img0 = new Image(); img0.className = 'bn-logo-img';
         var roundCss0 = bnLogoRoundCss(lg0);
@@ -1774,6 +1835,8 @@
         img0.style.cssText = 'max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;pointer-events:none;display:block;'+roundCss0;
         img0.src = bnLogoShownSrc(lg0);
         img0.onload = function(){
+          if(img0.parentNode !== zone || img0.dataset.manualLayout === '1') return;
+          _bnApplyCenteredLogoEditorPosition(img0, zone, lg0.editorPosition, true);
           if(typeof window._siRelayout === 'function'){
               if(document.fonts && document.fonts.ready){
                 document.fonts.ready.then(function(){ window._siRelayout(); });
@@ -1799,23 +1862,19 @@
 
         /* 外層重送 LOGO 時帶回先前存的版面：還原位置與大小。寬度沿用、高度交給
            圖片比例，避免換成不同比例的新 LOGO 時被拉伸。 */
-        var _campaignSavedLogoLayout = _bnCampaignCardTemplate && _bnCampaignCardLogoAsset &&
-          _bnCampaignCardLogoAsset.layoutById && _bnCampaignCardLogoAsset.layoutById[getCurrentBnId()];
-        var _savedLogoLayout = _campaignSavedLogoLayout ||
-          (e.data.logoLayoutById && e.data.logoLayoutById[getCurrentBnId()]);
         var _logoImgNow = zone.querySelector('img.bn-logo-img');
-        if(_savedLogoLayout && _logoImgNow && _savedLogoLayout.width > 0
-           && isFinite(_savedLogoLayout.left) && isFinite(_savedLogoLayout.top)){
+        if(savedLogoLayout && _logoImgNow && savedLogoLayout.width > 0
+           && isFinite(savedLogoLayout.left) && isFinite(savedLogoLayout.top)){
           _logoImgNow.dataset.manualLayout = '1';
-          _logoImgNow.dataset.ratio = _savedLogoLayout.height > 0 ? _savedLogoLayout.width / _savedLogoLayout.height : 1;
+          _logoImgNow.dataset.ratio = savedLogoLayout.height > 0 ? savedLogoLayout.width / savedLogoLayout.height : 1;
           _logoImgNow.style.position = 'absolute';
           _logoImgNow.style.transform = 'none';
-          _logoImgNow.style.width = _savedLogoLayout.width + 'px';
+          _logoImgNow.style.width = savedLogoLayout.width + 'px';
           _logoImgNow.style.height = 'auto';
           _logoImgNow.style.maxWidth = 'none';
           _logoImgNow.style.maxHeight = 'none';
-          _logoImgNow.style.left = _savedLogoLayout.left + 'px';
-          _logoImgNow.style.top = _savedLogoLayout.top + 'px';
+          _logoImgNow.style.left = savedLogoLayout.left + 'px';
+          _logoImgNow.style.top = savedLogoLayout.top + 'px';
         }
       }
     }

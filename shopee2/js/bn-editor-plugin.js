@@ -653,127 +653,20 @@
       return changed;
     }
 
-    /* Logo 版型自動切換：
-       - 只有 1 顆且高 >= 寬：有方／橫雙版本的版位一律選方版、取消橫版。
-       - 2 顆以上，或只有 1 顆但寬 > 高：一律選橫版、取消方版。
-
-       配對不寫死版位清單，而是沿用 normalizePairName()。因此目前的 IG、HBN、
-       DDCard、Coin Page、FB Post，以及日後新增的同名方／橫版都會自動套用；
-       SearchICON 等只有單一版本的版位完全不受影響。 */
+    /* 單張 LOGO 依編輯器確認的方向切換。多張 LOGO 使用能並排的橫版。 */
     var _bnLogoLayoutSelectSeq = 0;
-    function getLogoLayoutVariant(layout){
-      var name = String((layout && (layout.name || layout.file)) || '');
-      if(/橫|横|horizontal|landscape/i.test(name)) return 'horizontal';
-      if(/方|square|vertical|portrait/i.test(name)) return 'square';
-      return '';
-    }
-    /* 2026-12-03：獨立開啟的曝光資源，方／橫／無 LOGO 三種版本視為同一家族一起判斷：
-       - 還沒上傳 LOGO：有「無 LOGO」版的家族（例如 DDcard）只留無 LOGO，方／橫先不出現；
-         沒有無 LOGO 版的家族（HBN、FB POST…）維持原本的方／橫勾選。
-       - 上傳了方 LOGO：只留方版，橫版與無 LOGO 版取消；橫 LOGO 同理。
-       家族裡全部被使用者手動取消時不強制勾回（只有無 LOGO 單一版本的家族照舊跟著 LOGO 有無切換）。 */
-    function logoFamilyVariantOf(layout){
-      return isNoLogoLayout(layout) ? 'none' : getLogoLayoutVariant(layout);
-    }
-    function logoFamilyKeyOf(layout){
-      return normalizePairName(String((layout && (layout.name || layout.file)) || '').replace(/無\s*/g, ''));
-    }
-    function applyStandaloneLogoFamilies(mode){
-      if(typeof window.loadLayouts !== 'function') return false;
-      var groups = {};
-      (window.loadLayouts() || []).forEach(function(layout){
-        if(!layout || layout.enabled === false) return;
-        var variant = logoFamilyVariantOf(layout);
-        if(!variant) return;
-        var key = logoFamilyKeyOf(layout);
-        if(!key) return;
-        if(!groups[key]) groups[key] = {none:[], square:[], horizontal:[]};
-        groups[key][variant].push(layout);
-      });
-      var getChecked = typeof window.getLayoutCheckedValue === 'function' ? window.getLayoutCheckedValue : null;
-      var desiredById = {};
-      function want(list, on){ list.forEach(function(layout){ desiredById[layout.id] = !!on; }); }
-      Object.keys(groups).forEach(function(key){
-        var g = groups[key];
-        var noneOnly = g.none.length && !g.square.length && !g.horizontal.length;
-        if(noneOnly){ want(g.none, mode === 'none'); return; }
-        if(getChecked){
-          var anyActive = g.none.some(getChecked) || g.square.some(getChecked) || g.horizontal.some(getChecked);
-          if(!anyActive) return;
-        }
-        if(mode === 'none'){
-          if(!g.none.length) return; /* 沒有無 LOGO 版：方／橫照舊 */
-          want(g.none, true); want(g.square, false); want(g.horizontal, false);
-          return;
-        }
-        want(g.none, false);
-        if(g.square.length && g.horizontal.length){
-          want(g.square, mode === 'square'); want(g.horizontal, mode === 'horizontal');
-        }else{
-          want(g.square, true); want(g.horizontal, true);
-        }
-      });
-      if(!Object.keys(desiredById).length) return false;
-      var changed = false;
-      if(typeof window.setLayoutChecks === 'function'){
-        changed = window.setLayoutChecks(desiredById);
+    function applyLogoLayoutVariant(mode, confirmedInEditor){
+      if(!mode) return false;
+      var changed;
+      if(typeof window.bnAutoSelectLogoVariant === 'function'){
+        /* BODA 由等級外掛維護已勾選的版位。 */
+        changed = !!window.bnAutoSelectLogoVariant(mode, true, confirmedInEditor === true);
+      }else if(typeof window.bnSyncStandaloneLogoLayouts === 'function'){
+        changed = window.bnSyncStandaloneLogoLayouts(mode);
       }else{
-        var nextChecked = window.checked || (window.checked = {});
-        Object.keys(desiredById).forEach(function(id){
-          if(nextChecked[id] !== desiredById[id]){ nextChecked[id] = desiredById[id]; changed = true; }
-        });
-        if(changed){
-          if(typeof window.renderChecks === 'function') window.renderChecks();
-          if(typeof window.renderPreviews === 'function' && !window._bnExporting) window.renderPreviews();
-        }
+        return false;
       }
       if(changed) markStateDirty();
-      return changed;
-    }
-    function applyLogoLayoutVariant(mode){
-      if(mode !== 'square' && mode !== 'horizontal') return false;
-      /* BODA 等級外掛會接管排版清單的 checked／userTouched 狀態；
-         優先走它的橋接 API，避免一般 Shopee 的 checked 更新在重繪時
-         被 BODA 的等級預設值覆蓋。獨立 Shopee 沒有此 API，才走下方原本流程。 */
-      if(typeof window.bnAutoSelectLogoVariant === 'function'){
-        return !!window.bnAutoSelectLogoVariant(mode, true);
-      }
-      /* 獨立開啟：方／橫／無 LOGO 三版一起判斷（見 applyStandaloneLogoFamilies） */
-      return applyStandaloneLogoFamilies(mode);
-    }
-    /* 無 LOGO 版位（例如 ddcard無logo）：完全沒有上傳 LOGO 時預設維持勾選，
-       一旦上傳了任一 LOGO 就自動取消勾選；若之後把 LOGO 全部移除，再自動恢復勾選。
-       這個版位沒有方／橫版本，不會進入 applyLogoLayoutVariant 的配對邏輯，因此獨立處理。 */
-    function isNoLogoLayout(layout){
-      var name = String((layout && (layout.name || layout.file)) || '');
-      return /無\s*logo/i.test(name);
-    }
-    function applyNoLogoLayoutSelection(hasLogos){
-      if(typeof window.loadLayouts !== 'function') return false;
-      var layouts = window.loadLayouts() || [];
-      var desiredById = {};
-      layouts.forEach(function(layout){
-        if(layout.enabled === false) return;
-        if(!isNoLogoLayout(layout)) return;
-        desiredById[layout.id] = !hasLogos;
-      });
-      if(!Object.keys(desiredById).length) return false;
-
-      var changed = false;
-      if(typeof window.setLayoutChecks === 'function'){
-        changed = window.setLayoutChecks(desiredById);
-      }else{
-        var nextChecked = window.checked || (window.checked = {});
-        Object.keys(desiredById).forEach(function(id){
-          var next = desiredById[id];
-          if(nextChecked[id] !== next){ nextChecked[id] = next; changed = true; }
-        });
-        if(changed){
-          if(typeof window.renderChecks === 'function') window.renderChecks();
-          if(typeof window.renderPreviews === 'function' && !window._bnExporting) window.renderPreviews();
-        }
-      }
-      if(changed){ markStateDirty(); }
       return changed;
     }
     function currentLogoLayoutVariant(){
@@ -782,32 +675,19 @@
       if(logos.length > 1) return 'horizontal';
       var logo = logos[0];
       if(!logo) return '';
-      if(Number(logo.ratio) > 0) return logoShapeOf(logo.ratio);
-      return logo.shape === 'square' || logo.shape === 'horizontal' ? logo.shape : '';
+      if(logo.shape === 'square' || logo.shape === 'horizontal') return logo.shape;
+      return Number(logo.ratio) > 0 ? logoShapeOf(logo.ratio) : '';
     }
     window._bnGetLogoLayoutVariant = currentLogoLayoutVariant;
 
-    function syncLogoLayoutSelection(){
+    function syncLogoLayoutSelection(confirmedInEditor){
       var seq = ++_bnLogoLayoutSelectSeq;
       var manualRevision = Number(window._bnLogoLayoutManualRevision) || 0;
-      var logos = window._bnLogos || [];
-      /* 獨立開啟（沒有 BODA 等級外掛）：沒 LOGO 時只留無 LOGO 版；有 LOGO 時等量完比例，
-         由 applyStandaloneLogoFamilies 一次決定方／橫／無（無 LOGO 版也在那裡取消）。 */
-      if(typeof window.bnAutoSelectLogoVariant !== 'function'){
-        if(!logos.length) return Promise.resolve(applyStandaloneLogoFamilies('none'));
-      }else{
-        applyNoLogoLayoutSelection(logos.length > 0);
-      }
-      if(!logos.length){
-        /* 沒有 LOGO 時，等級外掛會切回一般 LPBN_APP／LPBN_PC。 */
-        if(typeof window.bnAutoSelectLogoVariant === 'function'){
-          return Promise.resolve(!!window.bnAutoSelectLogoVariant('none', true));
-        }
-        return Promise.resolve(false);
-      }
-      if(logos.length > 1) return Promise.resolve(applyLogoLayoutVariant('horizontal'));
+      var mode = currentLogoLayoutVariant();
+      if(mode) return Promise.resolve(applyLogoLayoutVariant(mode, confirmedInEditor));
 
-      var logo = logos[0];
+      var logo = (window._bnLogos || [])[0];
+      if(!logo) return Promise.resolve(false);
       function applyRatio(ratio){
         if(seq !== _bnLogoLayoutSelectSeq || window._bnLogos.length !== 1 || window._bnLogos[0] !== logo) return false;
         /* 尺寸量測期間若使用者已手動勾選／取消版位，就以使用者操作為準。 */
@@ -815,13 +695,10 @@
         ratio = Number(ratio);
         if(!(ratio > 0)) return false;
         logo.ratio = ratio;
-        /* 2026-11-30（反饋V5）：6:4～4:6 之間都算方 Logo，比 6:4 更寬才是橫 Logo */
-        logo.shape = logoShapeOf(ratio);
-        if(typeof renderLogoList === 'function') renderLogoList();
-        return applyLogoLayoutVariant(logo.shape);
+        renderLogoList();
+        return applyLogoLayoutVariant(currentLogoLayoutVariant(), confirmedInEditor);
       }
 
-      if(Number(logo.ratio) > 0) return Promise.resolve(applyRatio(logo.ratio));
       return loadImg(logo.uploadSrc || logo.src).then(function(img){
         return applyRatio(img.naturalWidth / img.naturalHeight);
       })['catch'](function(){ return false; });
@@ -969,9 +846,13 @@
         /* 2026-12-03：顯示方／橫與幾比幾（BNLogoTrim.split：不四捨五入到整數，橫 LOGO 一定大於 6:4） */
         var ratioInfo=(Number(lg.ratio)>0 && window.BNLogoTrim && window.BNLogoTrim.split) ? window.BNLogoTrim.split(lg.ratio) : null;
         if(ratioInfo){
-          var shapeTxt=ratioInfo.shape==='horizontal'?'橫':'方';
+          /* 2026-12-16（反饋）：方／橫這個字要顯示 lg.shape（使用者在浮動視窗裡
+             最後選的值，實際套用到畫布的也是這個），不能再用比例重新分類——
+             否則使用者手動選了跟比例分類不同的形狀，這裡還是顯示舊的分類，
+             看起來像畫布沒套用成功。沒有 lg.shape 時（極舊的還原資料）才退回比例分類。 */
+          var shapeTxt=(lg.shape==='horizontal'||lg.shape==='square' ? lg.shape : ratioInfo.shape)==='horizontal'?'橫':'方';
           name.textContent='Logo '+(i+1)+'・'+shapeTxt+' '+ratioInfo.label.replace(/\s/g,'');
-          name.title=shapeTxt+' LOGO｜精確 '+ratioInfo.exact+'｜寬÷高 '+ratioInfo.ratioText+'（寬÷高 > 1.5 算橫，4:6～6:4 算方）';
+          name.title=shapeTxt+' LOGO（目前套用）｜精確 '+ratioInfo.exact+'｜寬÷高 '+ratioInfo.ratioText+'（寬÷高 > 1.5 算橫，4:6～6:4 算方，可在編輯視窗手動覆蓋）';
         }else if(Number(lg.ratio)>0 && !window.BNLogoTrim && !renderLogoList._loadingTrim){
           /* 從暫存檔還原的 LOGO 不會經過裁邊，BNLogoTrim 還沒載入：載入後再畫一次清單 */
           renderLogoList._loadingTrim=true;
@@ -1036,45 +917,37 @@
     }
 
 
+    /* 懶載入 LOGO 浮動編輯器外掛，上傳流程跟工具列「編輯」按鈕共用。 */
+    function ensureLogoPlateEditor(){
+      if(window.BNLogoPlateEditor) return Promise.resolve();
+      return loadScriptOnce('js/logo-plate-editor-plugin.js?v=20261216-fit');
+    }
+
     /* 工具列「編輯」按鈕：開啟浮動視窗（方形／橫式、加圓邊和底色、滾輪縮放拖曳）。
        2026-12-15：取代原本的小選單＋CropperJS 裁切，裁切改成在視窗內用縮放／
        拖曳自己決定要顯示的部份。 */
     function openLogoPlateEditor(lid){
-      function doOpen(){
-        var lo = window._bnLogos.find(function(x){return x.id===lid;});
-        if(!lo) return;
+      var lo = window._bnLogos.find(function(x){return x.id===lid;});
+      if(!lo) return;
+      ensureLogoPlateEditor().then(function(){
         window.BNLogoPlateEditor.open(lo, {
           onConfirm: function(result){
             lo.shape = result.shape;
             lo.plate = result.plate;
+            lo.editorPosition = result.editorPosition || null;
             if(lo.plate) lo.plateColor = logoPlateColor(lo);
             refreshLogoPlate(lo).then(function(){
               renderLogoList();
               broadcast({type:'bn-logos', logos:window._bnLogos});
-              /* 加圓邊和底色開啟時，iframe 端要等固定外框（_bnBuildPlatedLogoWrap）
-                 依圖片 onload 量出尺寸後才能正確換算位置；晚一點點再送位置比例，
-                 避免外框還沒量到尺寸就套用，位置算錯跑到外框外面看不到。 */
-              setTimeout(function(){ relayLogoZoomSync(lid, result.posPct); }, 60);
-              syncLogoLayoutSelection();
+              syncLogoLayoutSelection(true);
               markStateDirty();
             });
           }
         });
-      }
-      if(window.BNLogoPlateEditor){ doOpen(); }
-      else {
-        loadScriptOnce('js/logo-plate-editor-plugin.js').then(doOpen)['catch'](function(){ BnDialog.alert('logo-plate-editor-plugin.js 載入失敗'); });
-      }
+      })['catch'](function(){ BnDialog.alert('logo-plate-editor-plugin.js 載入失敗'); });
     }
 
-    /* 把 LOGO 滾輪縮放／拖曳（或浮動編輯視窗確認）後的位置比例，轉送給同一
-       連動分群（logoZoomSyncGroup）裡的其他版位 iframe，讓它們依自己的
-       LOGO 範圍尺寸換算回 px，做到跨版位同比例連動。
-       2026-12-15：浮動編輯視窗開在父頁、不在任一版位 iframe 裡面，沒有任何
-       iframe 事先直接套用過，所以這裡連同來源版位自己也一起送（跟原本
-       iframe 直接滾輪縮放時「來源已經套用過、不用送回去」的情境不同；
-       套用端 _bnApplyLogoZoomSync 是依目前值重算位置，重覆套用同一組
-       比例也不會有副作用）。 */
+    /* 把畫布內 LOGO 滾輪縮放／拖曳的比例轉送給同一連動分群。 */
     function relayLogoZoomSync(sourceBnid, pct){
       var zoomSourceGroup = logoZoomSyncGroup(sourceBnid);
       document.querySelectorAll('.preview-block iframe').forEach(function(f){
@@ -1155,7 +1028,14 @@
 
     /* 回傳 Promise，讓多檔上傳可以「一張處理完再處理下一張」，
        維持使用者選檔的順序（去白邊是非同步的，同時併發跑完成順序不保證，
-       Logo1 / Logo2 / Logo3 會亂掉）。 */
+       Logo1 / Logo2 / Logo3 會亂掉）。
+       2026-12-15（反饋）：改成比照 KRCB，一張圖讀完、量好比例／底色之後先
+       跳浮動視窗，使用者確認方/橫、加圓邊和底色、位置後才真正放進
+       window._bnLogos、廣播上畫布；系統的方/橫版型判別
+       （syncLogoLayoutSelection）只在這個「確認」的時間點做一次，不在
+       上傳當下就先判別、先放上畫布。使用者取消的話這張就不算上傳。
+       Promise 要等這次編輯（確認或取消）結束才 resolve，一次選多張檔案
+       時才能維持「這張編輯完才換下一張」的序列流程。 */
     function doLoadLogo(file){
       if(window._bnLogos.length>=MAX_LOGOS)return Promise.resolve();
       return readFile(file).then(function(s){
@@ -1171,14 +1051,32 @@
           if(sourceImg && sourceImg.naturalWidth && sourceImg.naturalHeight){
             lg.ratio=sourceImg.naturalWidth/sourceImg.naturalHeight;
           }
-          /* 2026-11-30（反饋V5）：比例以裁掉留白後的 LOGO 實際內容為準（以前量的是原圖，方／橫會判錯） */
+          /* 2026-11-30（反饋V5）：比例以裁掉留白後的 LOGO 實際內容為準（以前量的是原圖，方／橫會判錯）；
+             這裡算出的 shape 只當浮動視窗裡「方形／橫式」的預設選項，不會直接拿去選版位。 */
           applyLogoTrimInfo(lg, trimInfo);
           if(!lg.shape) lg.shape = logoShapeOf(lg.ratio);
-          window._bnLogos.push(lg);
-          window._bnLogoDataUrl=window._bnLogos[0].src;
-          renderLogoList();
-          /* 廣播：送出全部 logos */
-          broadcast({type:'bn-logos',logos:window._bnLogos});
+          return new Promise(function(resolve){
+            ensureLogoPlateEditor().then(function(){
+              window.BNLogoPlateEditor.open(lg, {
+                onConfirm: function(result){
+                  lg.shape = result.shape;
+                  lg.plate = result.plate;
+                  lg.editorPosition = result.editorPosition || null;
+                  if(lg.plate) lg.plateColor = logoPlateColor(lg);
+                  window._bnLogos.push(lg);
+                  window._bnLogoDataUrl=window._bnLogos[0].src;
+                  refreshLogoPlate(lg).then(function(){
+                    renderLogoList();
+                    broadcast({type:'bn-logos',logos:window._bnLogos});
+                    syncLogoLayoutSelection(true);
+                    markStateDirty();
+                    resolve();
+                  });
+                },
+                onCancel: resolve
+              });
+            })['catch'](function(){ BnDialog.alert('logo-plate-editor-plugin.js 載入失敗'); resolve(); });
+          });
         });
       })['catch'](function(){});
     }
@@ -1187,14 +1085,14 @@
        移除／排序抓錯那一列，補一個序號確保唯一。 */
     var _bnLogoSeq=0;
 
-    /* 依序處理多個檔案（含上限） */
+    /* 依序處理多個檔案（含上限）：每張都在 doLoadLogo 裡等浮動視窗確認／
+       取消才算處理完，這裡的 reduce 鏈就自然會「這張編輯完才換下一張」。 */
     function doLoadLogos(files){
       var remaining=MAX_LOGOS-window._bnLogos.length;
       return Array.prototype.slice.call(files,0,Math.max(0,remaining))
         .reduce(function(chain,f){
           return chain.then(function(){ return doLoadLogo(f); });
-        }, Promise.resolve())
-        .then(function(){ return syncLogoLayoutSelection(); });
+        }, Promise.resolve());
     }
 
     /* ══ 人物上傳（單張；可超出商品範圍與畫布；有人物圖時商品僅顯示第1張） ══ */

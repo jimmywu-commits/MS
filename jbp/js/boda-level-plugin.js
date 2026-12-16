@@ -676,7 +676,7 @@
     modal.id = 'bn-additional-modal';
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
-    modal.innerHTML = '<div class="bn-additional-card"><div class="bn-additional-head"><strong id="bn-additional-title">追加版位</strong><button type="button" class="bn-additional-close" aria-label="關閉">×</button></div><div class="bn-additional-note">只選版位名稱；同一版位的方／橫 LOGO 由編輯器依 LOGO 尺寸自動判斷。</div><div id="bn-additional-options" class="bn-additional-options"></div><div class="bn-additional-foot"><button type="button" data-additional-cancel>取消</button><button type="button" class="primary" data-additional-apply>追加選取版位</button></div></div>';
+    modal.innerHTML = '<div class="bn-additional-card"><div class="bn-additional-head"><strong id="bn-additional-title">追加版位</strong><button type="button" class="bn-additional-close" aria-label="關閉">×</button></div><div class="bn-additional-note">勾選要追加的版位。方形或橫式會依 LOGO 編輯器確認的方向套用。</div><div id="bn-additional-options" class="bn-additional-options"></div><div class="bn-additional-foot"><button type="button" data-additional-cancel>取消</button><button type="button" class="primary" data-additional-apply>追加選取版位</button></div></div>';
     document.body.appendChild(modal);
     modal.querySelector('.bn-additional-close').addEventListener('click', closeAdditionalSlots);
     modal.querySelector('[data-additional-cancel]').addEventListener('click', closeAdditionalSlots);
@@ -725,8 +725,7 @@
     var modal = ensureAdditionalSlotsModal();
     var options = modal.querySelector('#bn-additional-options');
     options.innerHTML = groups.map(function (group, index) {
-      var detail = group.members.length > 1 ? '方／橫自動判斷' : '單一版位';
-      return '<label class="bn-additional-option"><input type="checkbox" data-additional-family="' + esc(group.key) + '" id="bn-additional-' + index + '"><span>' + esc(group.label) + '</span><small>' + esc(detail) + '</small></label>';
+      return '<label class="bn-additional-option"><input type="checkbox" data-additional-family="' + esc(group.key) + '" id="bn-additional-' + index + '"><span>' + esc(group.label) + '</span></label>';
     }).join('');
     modal.classList.add('show');
     var button = document.getElementById('bn-additional-layouts');
@@ -964,11 +963,11 @@
     if (typeof window.renderPreviews === 'function') window.renderPreviews();
   }
 
-  window.bnAutoSelectLogoVariant = function (variant, fromLogoAuto) {
+  window.bnAutoSelectLogoVariant = function (variant, fromLogoAuto, confirmedInEditor) {
     variant = variant === 'none' ? 'none' : (variant === 'all' ? 'all' : (variant === 'square' ? 'square' : 'horizontal'));
     if (fromLogoAuto) {
       var signature = logoVariantSignature();
-      if (signature !== _logoVariantSignature) {
+      if (confirmedInEditor === true || signature !== _logoVariantSignature) {
         _logoVariantSignature = signature;
         _logoVariantManualOverride = false;
       }

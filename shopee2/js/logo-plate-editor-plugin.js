@@ -6,14 +6,14 @@
  * 部份與位置，並可切換方形／橫式、加圓邊和底色 開／關，一次確認套用。
  *
  * 使用：
- *   window.BNLogoPlateEditor.open(lg, { onConfirm: function(result){...} })
- *     lg：window._bnLogos 裡的 logo 物件（讀取 lg.src／lg.shape／lg.plate／
- *         lg.plateColor／lg.ratio，不會修改傳入的物件本身）
+ *   window.BNLogoPlateEditor.open(lg, { onConfirm: function(result){...}, onCancel: function(){...} })
+ *     lg：window._bnLogos 裡的 logo 物件，或是還沒放進陣列、剛上傳的暫存
+ *         logo 物件（讀取 lg.src／lg.shape／lg.plate／lg.plateColor／
+ *         lg.bgType／lg.bgColor，不會修改傳入的物件本身）
  *     result = { shape: 'square'|'horizontal', plate: boolean,
- *                posPct: {leftPct, topPct, widthPct, heightPct} }
- *     posPct 跟現有 bn-logo-zoom-sync 的座標格式相同（相對於 LOGO 範圍的
- *     比例），讓既有的跨版位連動（relayLogoZoomSync／_bnApplyLogoZoomSync）
- *     可以直接重複使用，不用另外設計一套座標系統。
+ *                editorPosition: {zoom, offsetX, offsetY} }
+ *     縮放與位移以完整放入視窗的 LOGO 尺寸為基準。
+ *     onCancel 是選填：使用者按取消／×／Esc／點背景關閉時呼叫，沒有 result。
  * ============================================================ */
 (function(){
   'use strict';
@@ -40,7 +40,8 @@
     '.bn-lpe-btn.active{border-color:#1f6feb;background:#1f6feb;color:#fff}',
     '.bn-lpe-foot{display:flex;justify-content:flex-end;gap:8px;padding:10px 16px;border-top:1px solid #252b3d}',
     '.bn-lpe-btn.primary{padding:7px 16px;border-radius:7px;border:1px solid #1f6feb;background:#1f6feb;color:#fff;font-weight:600}',
-    '.bn-lpe-btn.secondary{background:transparent}'
+    '.bn-lpe-btn.secondary{background:transparent}',
+    '.bn-lpe-btn:disabled{opacity:.55;cursor:not-allowed}'
   ].join('\n');
 
   function injectCSS(){
@@ -82,13 +83,26 @@
 
   function frameSize(shape){ return FRAME[shape] || FRAME.square; }
 
-  function layoutDefault(){
+  function fittedLogoSize(f, ratio){
+    var w = Math.min(f.w, f.h * ratio);
+    return {w: w, h: w / ratio};
+  }
+
+  /* 用原圖「自己」的寬高比（naturalWidth/naturalHeight）排版，不能用 lg.ratio——
+     lg.ratio 是 BNLogoTrim 量出來的「去背景留白後的內容」比例，跟原圖整張的
+     寬高比常常不一樣（例如整張是正方形、但文字內容偏橫），拿來硬套在原圖的
+     <img> 寬高上會把原圖壓扁/拉長。 */
+  function layoutDefault(position){
     var f = frameSize(state.shape);
-    var ratio = state.ratio > 0 ? state.ratio : 1;
-    var w, h;
-    if(ratio >= f.w / f.h){ w = f.w; h = f.w / ratio; } else { h = f.h; w = f.h * ratio; }
+    var ratio = state.naturalRatio > 0 ? state.naturalRatio : 1;
+    var fit = fittedLogoSize(f, ratio);
+    var zoom = position && position.zoom > 0 && isFinite(position.zoom) ? position.zoom : 1;
+    var dx = position && isFinite(position.offsetX) ? Number(position.offsetX) : 0;
+    var dy = position && isFinite(position.offsetY) ? Number(position.offsetY) : 0;
+    var w = fit.w * zoom, h = fit.h * zoom;
     state.imgW = w; state.imgH = h;
-    state.imgLeft = (f.w - w) / 2; state.imgTop = (f.h - h) / 2;
+    state.imgLeft = (f.w - w) / 2 + dx * fit.w;
+    state.imgTop = (f.h - h) / 2 + dy * fit.h;
   }
 
   function render(){
@@ -117,7 +131,7 @@
   }
 
   function onWheel(e){
-    if(!state) return;
+    if(!state || !state.imageReady) return;
     e.preventDefault();
     var sc = e.deltaY < 0 ? 1.08 : 0.93;
     var ratio = state.imgH > 0 ? state.imgW / state.imgH : 1;
@@ -130,7 +144,7 @@
   }
 
   function onMouseDown(e){
-    if(!state || e.button !== 0) return;
+    if(!state || !state.imageReady || e.button !== 0) return;
     e.preventDefault();
     var startX = e.clientX, startY = e.clientY;
     var startLeft = state.imgLeft, startTop = state.imgTop;
@@ -152,17 +166,26 @@
     state = null;
   }
 
+  /* 使用者主動取消（×／取消／Esc／點背景）才算取消，跟「確認」區分開，
+     讓呼叫端（例如上傳 LOGO 後依序彈窗）知道這張沒有被套用，可以接著
+     處理下一張，不會卡住。 */
+  function cancel(){
+    var cb = state && state.callbacks;
+    close();
+    if(cb && typeof cb.onCancel === 'function') cb.onCancel();
+  }
+
   function confirm(){
-    if(!state) return;
+    if(!state || !state.imageReady) return;
     var f = frameSize(state.shape);
+    var fit = fittedLogoSize(f, state.naturalRatio);
     var result = {
       shape: state.shape,
       plate: !!state.plate,
-      posPct: {
-        leftPct: state.imgLeft / f.w,
-        topPct: state.imgTop / f.h,
-        widthPct: state.imgW / f.w,
-        heightPct: state.imgH / f.h
+      editorPosition: {
+        zoom: state.imgW / fit.w,
+        offsetX: (state.imgLeft + state.imgW / 2 - f.w / 2) / fit.w,
+        offsetY: (state.imgTop + state.imgH / 2 - f.h / 2) / fit.h
       }
     };
     var cb = state.callbacks;
@@ -181,30 +204,53 @@
     modal.addEventListener('click', function(e){
       var act = e.target && e.target.getAttribute && e.target.getAttribute('data-action');
       if(!act) return;
-      if(act === 'close' || act === 'cancel' || e.target === modal) close();
+      if(act === 'close' || act === 'cancel' || e.target === modal) cancel();
       else if(act === 'confirm') confirm();
       else if(act === 'shape-square'){ state.shape = 'square'; layoutDefault(); render(); }
       else if(act === 'shape-horizontal'){ state.shape = 'horizontal'; layoutDefault(); render(); }
       else if(act === 'plate-toggle'){ state.plate = !state.plate; render(); }
     });
-    modal.addEventListener('mousedown', function(e){ if(e.target === modal) close(); });
+    modal.addEventListener('mousedown', function(e){ if(e.target === modal) cancel(); });
     document.addEventListener('keydown', function(e){
-      if(e.key === 'Escape' && modal.classList.contains('show')) close();
+      if(e.key === 'Escape' && modal.classList.contains('show')) cancel();
     });
     return modal;
   }
 
+  /* 跟 bn-editor-plugin.js 的 logoPlateColor() 同一套規則，兩邊要一起改：
+     有實際吸到的純色/白底才用，否則用先前存過的 plateColor，都沒有才回退白色。
+     這裡要能算出「即時」顏色，不能只靠 lg.plateColor——第一次編輯剛上傳的
+     LOGO 時 lg.plateColor 根本還沒被算過（只有按過一次確認、且當時有開加圓邊
+     底色才會寫入），不即時算的話浮動視窗預覽永遠看到預設白色，看不到吸色結果。 */
+  function plateColorOf(lg){
+    if(lg && (lg.bgType === 'solid' || lg.bgType === 'white') && /^#[0-9a-f]{6}$/i.test(lg.bgColor || '')) return lg.bgColor;
+    return (lg && lg.plateColor) || '#ffffff';
+  }
+
   function open(lg, callbacks){
     buildModal();
+    var confirmButton = modal.querySelector('[data-action="confirm"]');
+    confirmButton.disabled = true;
     state = {
       shape: (lg && lg.shape === 'horizontal') ? 'horizontal' : 'square',
       plate: !!(lg && lg.plate),
-      plateColor: (lg && lg.plateColor) || '#ffffff',
-      ratio: (lg && Number(lg.ratio) > 0) ? Number(lg.ratio) : 1,
+      plateColor: plateColorOf(lg),
+      naturalRatio: 1,
+      imageReady: false,
       callbacks: callbacks || {}
     };
-    layoutDefault();
-    modal.querySelector('[data-role="img"]').src = (lg && lg.src) || '';
+    var imgEl = modal.querySelector('[data-role="img"]');
+    imgEl.onload = function(){
+      if(!state || state.imageReady) return;
+      state.naturalRatio = (imgEl.naturalWidth && imgEl.naturalHeight) ? imgEl.naturalWidth / imgEl.naturalHeight : 1;
+      layoutDefault(lg && lg.shape === state.shape ? lg.editorPosition : null);
+      state.imageReady = true;
+      confirmButton.disabled = false;
+      render();
+    };
+    layoutDefault(lg && lg.editorPosition);
+    imgEl.src = (lg && lg.src) || '';
+    if(imgEl.complete && imgEl.naturalWidth) imgEl.onload();
     render();
     modal.classList.add('show');
   }

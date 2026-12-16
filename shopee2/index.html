@@ -983,7 +983,7 @@ html.bn-standalone #_bn_save_bar{display:flex!important;}
       <strong id="bn-additional-title">追加版位</strong>
       <button type="button" class="bn-additional-close" data-bn-additional-close="1" aria-label="關閉">×</button>
     </div>
-    <div class="bn-additional-note">列出所有已載入版位，未勾選的可在此找回。同一家族的方／橫 LOGO 由尺寸自動判斷，不需分開選。</div>
+    <div class="bn-additional-note">勾選要追加的版位。方形或橫式會依 LOGO 編輯器確認的方向套用。</div>
     <div id="bn-additional-options"></div>
     <div class="bn-additional-foot">
       <button type="button" data-bn-additional-close="1">取消</button>
@@ -1357,24 +1357,29 @@ function parseHashKeywords(raw){
    方 LOGO 只顯示方版、橫 LOGO（或 2 張以上）只顯示橫版。LOGO 尺寸量測中先全部顯示。 */
 function bnLogoVariantOfLayout(layout){
   var s = String((layout && (layout.file || layout.name)) || '');
-  if (/無\s*logo|no[-_ ]?logo/i.test(s)) return 'none';
+  if (/無\s*logo|no[-_ ]?logo|^LPBN_(?:APP|PC)(?:\.html)?$/i.test(s)) return 'none';
   if (/橫|横|horizontal|landscape/i.test(s)) return 'horizontal';
   if (/方|square|vertical|portrait/i.test(s)) return 'square';
   return '';
 }
-function bnLogoFamilyKeyOfLayout(layout){
+function bnLogoFamilyLabelOfLayout(layout){
   return String((layout && (layout.file || layout.name)) || '')
     .replace(/\.html$/i, '')
-    .replace(/#U65b9|#U6a6b/gi, '')
-    .replace(/無\s*/g, '').replace(/[方橫横]式?/g, '')
-    .replace(/(square|vertical|portrait|horizontal|landscape|no[-_ ]?logo)/gi, '')
+    .replace(/(?:[方橫横](?:式|版)?|無)\s*logo(?:排版)?$/i, '')
+    .replace(/(?:square|vertical|portrait|horizontal|landscape)(?:[-_ ]?logo)?$|no[-_ ]?logo$/i, '')
+    .replace(/[\s_\-]+$/g, '');
+}
+function bnLogoFamilyKeyOfLayout(layout){
+  return bnLogoFamilyLabelOfLayout(layout)
     .replace(/[\s_\-()（）]+/g, '')
     .toLowerCase();
 }
-function bnFilterLayoutsByLogoVariant(layouts){
-  var mode = typeof window._bnGetLogoLayoutVariant === 'function'
-    ? window._bnGetLogoLayoutVariant()
-    : ((window._bnLogos || []).length ? '' : 'none');
+function bnFilterLayoutsByLogoVariant(layouts, mode){
+  if (mode === undefined) {
+    mode = typeof window._bnGetLogoLayoutVariant === 'function'
+      ? window._bnGetLogoLayoutVariant()
+      : ((window._bnLogos || []).length ? '' : 'none');
+  }
   if (!mode) return layouts;
   var groups = {};
   layouts.forEach(function(l){
@@ -1393,6 +1398,28 @@ function bnFilterLayoutsByLogoVariant(layouts){
     g.none.concat(g.square, g.horizontal).forEach(function(l){ if (keep.indexOf(l) === -1) drop[l.id] = true; });
   });
   return layouts.filter(function(l){ return !drop[l.id]; });
+}
+function bnSyncStandaloneLogoLayouts(mode){
+  var next = {};
+  var variants = loadLayouts().filter(function(layout){
+    return layout && layout.enabled !== false && bnLogoVariantOfLayout(layout);
+  });
+  bnGroupLayoutFamilies(variants).forEach(function(group){
+    if (!group.members.some(getLayoutCheckedValue)) return;
+    if (mode === 'none' && !group.members.some(function(layout){
+      return bnLogoVariantOfLayout(layout) === 'none';
+    })) return;
+    var applicable = bnFilterLayoutsByLogoVariant(group.members, mode);
+    group.members.forEach(function(layout){
+      next[layout.id] = applicable.indexOf(layout) !== -1;
+    });
+  });
+  var changed = Object.keys(next).length > 0 && setLayoutChecks(next);
+  if (!changed && parseHashKeywords(location.hash).length) {
+    renderChecks();
+    renderPreviews();
+  }
+  return changed;
 }
 function matchHashKeywords(name, keywords){
   var n = (name || '').toLowerCase();
@@ -1463,6 +1490,14 @@ function renderChecks() {
     refreshAdditionalSlotsButton();
 }
 
+function preferredSbaAppLayout(appLayouts) {
+  var applicable = bnFilterLayoutsByLogoVariant(appLayouts);
+  if (applicable.length === 1) return applicable[0];
+  return appLayouts.find(function(layout){
+    return bnLogoVariantOfLayout(layout) === 'horizontal';
+  });
+}
+
 /* SBA APP ↔ PC 連動：APP 勾選 → PC 隨附，PC 勾選 → APP 隨附 */
 function _syncSbaPc(triggerId, triggerVal) {
   var sba = loadLayouts().filter(function(l){ return /^SBA_/i.test(l.name || ''); });
@@ -1492,7 +1527,9 @@ function _syncSbaPc(triggerId, triggerVal) {
     if (isPc && triggerVal) {
       var anyApp = sba.some(function(l){ return /SBA_APP/i.test(l.name) && getLayoutCheckedValue(l); });
       if (!anyApp) {
-        sba.forEach(function(l){ if (/SBA_APP橫LOGO/i.test(l.name)) rememberLayoutChecked(l.id, true); });
+        var appLayouts = sba.filter(function(l){ return /SBA_APP/i.test(l.name); });
+        var app = preferredSbaAppLayout(appLayouts);
+        if (app) rememberLayoutChecked(app.id, true);
         return true;
       }
       return false;
@@ -1710,43 +1747,21 @@ function bnToggleProductLayoutLock(id, ev) {
 }
 window.bnToggleProductLayoutLock = bnToggleProductLayoutLock;
 
-/* ── 追加版位 ─────────────────────────────────────────
-   視窗只列「版位家族」，不把同一個 IG／HBN／LPBN_APP 的方／橫 LOGO
-   拆成兩個選項；真正要勾哪一個方向，交給 bn-editor-plugin 的 LOGO
-   比例判斷（bnAutoSelectLogoVariant）。 */
-function additionalLayoutFamilyKey(layout) {
-  var raw = String((layout && (layout.name || layout.file)) || '')
-    .replace(/\.html$/i, '')
-    .replace(/#U65b9|#U6a6b/gi, '')
-    .replace(/方|橫|横/g, '')
-    .replace(/(square|vertical|portrait|horizontal|landscape)/gi, '')
-    .replace(/無\s*logo/ig, '')
-    .replace(/logo\s*排版|logo|方式|式/ig, '')
-    .replace(/[\s_\-()（）]+/g, '')
-    .toLowerCase();
-  return raw || String((layout && (layout.name || layout.file)) || '').toLowerCase();
-}
-function additionalLayoutFamilyLabel(key, members) {
-  var first = members && members[0] ? String(members[0].name || members[0].file || '') : key;
-  first = first.replace(/\.html$/i, '')
-    .replace(/[_\-\s]*(方|橫|横|方式|無\s*logo)\s*logo(排版)?/ig, '')
-    .replace(/[_\-\s]*(square|vertical|portrait|horizontal|landscape)\s*(logo)?/ig, '')
-    .replace(/[_\-\s]+$/g, '')
-    .trim();
-  return first || key;
-}
-function getAdditionalLayoutFamilies() {
-  if (isCatbnModeHash(location.hash)) return [];
-  var groups = {};
-  loadLayouts().forEach(function (layout) {
+function bnGroupLayoutFamilies(layouts) {
+  var groups = Object.create(null);
+  layouts.forEach(function (layout) {
     if (!layout) return;
-    var key = additionalLayoutFamilyKey(layout);
-    if (!groups[key]) groups[key] = { key: key, label: additionalLayoutFamilyLabel(key, [layout]), members: [] };
+    var key = bnLogoFamilyKeyOfLayout(layout);
+    if (!groups[key]) groups[key] = { key: key, label: bnLogoFamilyLabelOfLayout(layout), members: [] };
     groups[key].members.push(layout);
   });
-  return Object.keys(groups).map(function (key) { return groups[key]; }).map(function (group) {
-    group.checkedCount = group.members.filter(function (layout) { return getLayoutCheckedValue(layout); }).length;
-    /* 保留所有已載入版位家族，讓取消勾選後消失的畫布版位一定能從追加視窗找回。 */
+  return Object.keys(groups).map(function (key) { return groups[key]; });
+}
+/* 追加版位的每個選項對應一個版位系列。 */
+function getAdditionalLayoutFamilies() {
+  if (isCatbnModeHash(location.hash)) return [];
+  return bnGroupLayoutFamilies(loadLayouts()).map(function (group) {
+    group.applicable = bnFilterLayoutsByLogoVariant(group.members);
     return group;
   }).sort(function (a, b) { return a.label.localeCompare(b.label, 'zh-Hant'); });
 }
@@ -1766,12 +1781,7 @@ function toggleAdditionalSlots() {
   var groups = getAdditionalLayoutFamilies();
   if (!groups.length) { refreshAdditionalSlotsButton(); return; }
   options.innerHTML = groups.map(function (group, index) {
-    var missingCount = group.members.length - group.checkedCount;
-    var detail = missingCount === 0
-      ? '目前已全勾選'
-      : (group.checkedCount > 0
-        ? '可補回未勾選版位'
-        : (group.members.length > 1 ? '方／橫自動判斷' : '單一版位'));
+    var detail = group.applicable.every(getLayoutCheckedValue) ? '目前已勾選' : '';
     return '<label class="bn-additional-option">' +
       '<input type="checkbox" data-additional-family="' + esc(group.key) + '" id="bn-additional-' + index + '">' +
       '<span>' + esc(group.label) + '</span><small>' + esc(detail) + '</small></label>';
@@ -1795,17 +1805,24 @@ function applyAdditionalSlots() {
   var next = {};
   groups.forEach(function (group) {
     if (!wanted[group.key]) return;
-    /* 先把整個家族交給 LOGO 自動配對；沒有方／橫配對的單一版位也能直接加入。 */
-    group.members.forEach(function (layout) { next[layout.id] = true; });
-  });
-  setLayoutChecks(next);
-  closeAdditionalSlots();
-  if (typeof window._bnSyncLogoLayoutSelection === 'function') {
-    Promise.resolve(window._bnSyncLogoLayoutSelection()).then(function () {
-      refreshAdditionalSlotsButton();
+    group.members.forEach(function (layout) {
+      next[layout.id] = group.applicable.indexOf(layout) !== -1;
     });
-  } else {
-    refreshAdditionalSlotsButton();
+  });
+  var hadUnknownLogoVariant = typeof window._bnGetLogoLayoutVariant === 'function' && !window._bnGetLogoLayoutVariant();
+  var additionalSbaPc = groups.find(function(group){ return group.key === 'sbapc' && wanted[group.key]; });
+  if (additionalSbaPc) {
+    var appGroup = groups.find(function(group){ return group.key === 'sbaapp'; });
+    if (appGroup && !wanted[appGroup.key] && !appGroup.members.some(getLayoutCheckedValue)) {
+      var app = preferredSbaAppLayout(appGroup.members);
+      if (app) next[app.id] = true;
+    }
+  }
+  var changed = setLayoutChecks(next);
+  closeAdditionalSlots();
+  if (changed) document.dispatchEvent(new CustomEvent('bn-state-dirty'));
+  if (hadUnknownLogoVariant && typeof window._bnSyncLogoLayoutSelection === 'function') {
+    window._bnSyncLogoLayoutSelection();
   }
 }
 document.addEventListener('keydown', function (event) {
