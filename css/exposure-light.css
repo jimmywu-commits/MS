@@ -773,23 +773,21 @@ html[data-host="boda"] #boda-char-list .bn-prod-item > label[title^="旋轉角�
 
 /* ============================================================
    UI-005-H — 代言人區塊（2026-11-12）：上傳鈕比照商品圖、隱藏字數提示、黑白字色圓圈、隱藏原字色列
-   - 兩顆上傳鈕文字由外掛在上傳／更換時改寫（「＋ 上傳代言人照」／「⟳ 更換代言人照」…），以 font-size:0 + ::before 顯示固定文字；
-     .has-img（已上傳）時顯示「⟳ 更換…」。事件、file input 不動。
+   - 上傳鈕顯示編輯器依目前欄位狀態設定的文字。
    - 圓圈由 boda-exposure-sidebar.js 建立於 .bn-endorser-note-wrap label 右側，沿用 .color-dot（20px、2px 外框）；
      選取呈現與「掛標顏色」相同（.active，無額外 CSS）；自動黑白時兩圈皆未選取。
    - 原字色列 .bn-endorser-note-color（自動黑白鈕＋色盤）只隱藏，JS 仍透過它們設定狀態。
    ============================================================ */
 /* 1. 上傳鈕 */
-html[data-host="boda"] .bn-endorser-btns { gap: 8px; }
-html[data-host="boda"] .bn-endorser-up { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 0; height: 30px; padding: 0 6px; font-size: 0; line-height: 0; background: #FFFFFF; border: 1px dashed #357872; border-radius: 6px; color: #357872; cursor: pointer; }
-html[data-host="boda"] .bn-endorser-up.has-img { border-style: dashed; }
-html[data-host="boda"] .bn-endorser-up::before { font-size: 12px; font-weight: 700; line-height: 1; letter-spacing: .2px; color: #357872; white-space: nowrap; }
-html[data-host="boda"] #bn-endorser-photo-btn::before { content: "＋ 點擊上傳代言人"; }
-html[data-host="boda"] #bn-endorser-sign-btn::before { content: "＋ 點擊上傳簽名檔"; }
-html[data-host="boda"] #bn-endorser-photo-btn.has-img::before { content: "⟳ 更換代言人"; }
-html[data-host="boda"] #bn-endorser-sign-btn.has-img::before { content: "⟳ 更換簽名檔"; }
-html[data-host="boda"] .bn-endorser-up:hover { background: #E6F2F0; border-color: #2C6660; color: #2C6660; }
-html[data-host="boda"] .bn-endorser-up:hover::before { color: #2C6660; }
+html[data-host="boda"] .bn-endorser-btns { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+html[data-host="boda"] .bn-endorser-up {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; min-height: 30px; padding: 4px 6px;
+  font-size: 12px; font-weight: 700; line-height: 1.25; letter-spacing: .2px; text-align: center;
+  background: #FFFFFF; border: 1px dashed #357872; border-radius: 6px; color: #357872; cursor: pointer;
+}
+html[data-host="boda"] .bn-endorser-up:not(:disabled):hover { background: #E6F2F0; border-color: #2C6660; color: #2C6660; }
+html[data-host="boda"] .bn-endorser-up:disabled { background: #FFFFFF; border-color: #C3CDC9; color: #5B6B67; }
 /* 2. 代言人小字標題列：隱藏「最多 10 字（兩排）」提示；超字時仍以紅框（.over）與下載擋件提示 */
 html[data-host="boda"] #bn-endorser-note-count { display: none; }
 html[data-host="boda"] .bn-endorser-note-wrap label { align-items: center; justify-content: flex-start; gap: 8px; min-width: 0; }

@@ -14482,6 +14482,10 @@ function updateExposureProductImageInPlace(win, product) {
   if (!win || !product || !product.id) return false;
   var sent = false;
   try {
+    /* 新版曝光編輯器負責各版型的無影／固定角度規則，父頁不可直接覆蓋其專用圖。 */
+    if (typeof win._bnUpdateProductImageInPlace === 'function') {
+      return win._bnUpdateProductImageInPlace(product);
+    }
     var frames = win.document && win.document.querySelectorAll('.preview-block iframe');
     Array.prototype.forEach.call(frames || [], function (canvasFrame) {
       if (!canvasFrame || !canvasFrame.contentWindow) return;
@@ -14584,8 +14588,9 @@ function applyExposureShadowBackgroundOnce(background) {
         product.meta.productRect = draft.meta && draft.meta.productRect
           ? JSON.parse(JSON.stringify(draft.meta.productRect))
           : (liveMeta.productRect ? JSON.parse(JSON.stringify(liveMeta.productRect)) : null);
-        updateExposureProductImageInPlace(win, product);
-        changed++;
+        return Promise.resolve(updateExposureProductImageInPlace(win, product)).then(function () {
+          changed++;
+        });
       })['catch'](function (err) {
         console.warn('[BODA] 曝光資源商品影子換色失敗', product.name || product.id || '', err);
       });
@@ -30984,7 +30989,7 @@ function bindMaintControls() {
 /* 2026-11-19：曝光資源（shopee2）已併進本專案的 shopee2/ 資料夾，本機與 GitLab Pages
    都讀同一份、同網域，不再連 GitHub。外掛仍從 MS/jbp/js 載入，不應從 shopee2 內尋找。 */
 var EXPOSURE_PLUGIN_BASE_LOCAL = new URL('jbp/js/', new URL('./', location.href)).href;
-var EXPOSURE_SRC = 'shopee2/index.html?host=boda&pluginBase=' + encodeURIComponent(EXPOSURE_PLUGIN_BASE_LOCAL) + '&v=20261130-ar-center';
+var EXPOSURE_SRC = 'shopee2/index.html?host=boda&pluginBase=' + encodeURIComponent(EXPOSURE_PLUGIN_BASE_LOCAL) + '&v=20261216-endorser-upload';
 var exposureLoaded = false;
 var exposureChildLoading = false; /* iframe 內仍在載入字體／畫布時，父頁不可提早收起提示。 */
 var exposureChildLoadingFallbackTimer = 0;
@@ -30994,7 +30999,7 @@ var exposureChildLoadingFallbackUntil = 0;
    - 同一份 document 只注入一次（以 link id 檢查）；iframe 重新載入（fallback／reload）是新 document，load 時會再注入。
    - 子頁跨來源讀不到 document 時安靜略過，主頁與子頁功能不受影響。
    - 樣式檔內所有規則以 html[data-host="boda"] 閘門；獨立開啟 shopee2 不受影響。 */
-var EXPOSURE_THEME_CSS = 'css/exposure-light.css?v=20261116-bglib-orange';
+var EXPOSURE_THEME_CSS = 'css/exposure-light.css?v=20261216-endorser-upload';
 /* UI-005：BODA 嵌入模式右側欄重排與收合，於子頁內執行，只搬移既有節點 */
 var EXPOSURE_SIDEBAR_JS = 'JS/boda-exposure-sidebar.js?v=20261116-gray';
 function injectExposureThemeStylesheet(frame) {

@@ -1219,6 +1219,9 @@
   }
   function sendBodaShadowProductInPlace(product) {
     if (!product || !product.id) return false;
+    if (typeof window._bnUpdateProductImageInPlace === 'function') {
+      return window._bnUpdateProductImageInPlace(product);
+    }
     var sent = false;
     document.querySelectorAll('.preview-block iframe').forEach(function (frame) {
       try {
@@ -1286,8 +1289,9 @@
           product.ratio = draft.ratio;
           product.meta = Object.assign({}, liveMeta, draft.meta || {});
           product.meta.productRect = sourceProductRect;
-          sendBodaShadowProductInPlace(product);
-          changed++;
+          return Promise.resolve(sendBodaShadowProductInPlace(product)).then(function () {
+            changed++;
+          });
         })['catch'](function () { skipped++; });
       });
     });
@@ -1479,8 +1483,8 @@
   }
 
   /* ── 人物圖片邊界 ────────────────────────────────────────────
-     shopee/layout-runtime 的人物拖曳刻意沒有 clamp，甚至允許移出畫布；
-     BODA 的人物圖則必須留在版型既有的「商品範圍／商品圖範圍」，因為那個
+     有漸層界線的版型由畫布程式限制人物的位置。
+     其他版型的一般人物圖須留在「商品範圍／商品圖範圍」，因為那個
      範圍就是設計稿預留的人物安全區，外面是主標／副標／日期等文字區。
 
      只限制一般人物1／人物2；代言人照片、簽名檔有自己的文字避讓與連動規則，
@@ -1524,7 +1528,8 @@
     var observer = null;
 
     function isManagedCharacter(box) {
-      return !!(box && box.matches && box.matches(BODA_CHARACTER_SELECTOR));
+      return !!(box && box.matches && box.matches(BODA_CHARACTER_SELECTOR)
+        && box.dataset.bnPersonSideLimits !== '1');
     }
     function characterFromEvent(event) {
       var target = event && event.target;

@@ -243,14 +243,6 @@
       var title = block && block.querySelector('.pname') ? block.querySelector('.pname').textContent : '';
       return source.replace(/\.html$/i, '') + ' ' + title;
     }
-    function isNoShadowTemplateFrame(frame){
-      return /campaign_card|首頁logo牆/i.test(templateFrameName(frame));
-    }
-    /* 商品維持原始角度、不跟其他版位旋轉連動的版位：首頁LOGO牆、Campaign Card（同時不加影子），
-       以及 SearchICON_PRODUCT（影子照常，只是角度固定）。 */
-    function isFixedAngleTemplateFrame(frame){
-      return isNoShadowTemplateFrame(frame) || /searchicon_product/i.test(templateFrameName(frame));
-    }
     function findProductForAsset(msg){
       var products = window._bnProducts || [];
       for(var i=0;i<products.length;i++){
@@ -258,44 +250,38 @@
       }
       return null;
     }
-    /* 固定角度版位用的商品圖：一律以 0°（原始角度）從 baseSrc 重新產生，不跟其他 BN 的旋轉連動。
-       keepShadow=false（首頁LOGO牆、Campaign Card）不加影子；true（SearchICON_PRODUCT）沿用商品目前的影子設定。 */
-    function buildFixedAngleVariant(product, msg, keepShadow){
-      var meta = product && product.meta || {};
-      var baseSrc = (msg && msg.baseSrc) || (product && (product.baseSrc || meta.baseSrc)) || '';
+    /* 固定角度的版位從商品原圖產生 0° 的無影版本。 */
+    function buildFixedAngleVariant(product, baseSrc, ratio){
       if(!baseSrc) return Promise.resolve(null);
-      var rotate = 0;
-      var shadowCfg = keepShadow && meta.groundShadow ? JSON.parse(JSON.stringify(meta.groundShadow)) : {enabled:false};
-      var signature = baseSrc.length + ':' + baseSrc.slice(-48) + '|' + JSON.stringify(shadowCfg);
-      function compose(){
-        if(!window._bnGroundShadow) throw new Error('商品影子引擎尚未載入');
-        var draft = {
-          src:baseSrc, baseSrc:baseSrc,
-          ratio:Number(msg && msg.ratio) || Number(product && product.ratio) || 1,
-          meta:{rotate:rotate, baseSrc:baseSrc}
+      var cached = product && _bnNoShadowVariantCache.get(product);
+      if(cached && cached.baseSrc === baseSrc) return cached.promise;
+      var entry = {baseSrc:baseSrc};
+      entry.promise = Promise.resolve(window._bnGroundShadow ? null :
+        loadScriptOnce('js/bn-shadow-plugin.js?v=20261113-solid-body')).then(function(){
+        var draft = {src:baseSrc, baseSrc:baseSrc, ratio:ratio, meta:{rotate:0, baseSrc:baseSrc}};
+        return window._bnGroundShadow.applyToProduct(draft, {enabled:false}).then(function(){
+          return {src:draft.src, ratio:draft.ratio, productRect:draft.meta.productRect,
+            rotate:0, baseSrc:baseSrc};
+        });
+      }).catch(function(error){
+        if(product && _bnNoShadowVariantCache.get(product) === entry) _bnNoShadowVariantCache.delete(product);
+        throw error;
+      });
+      if(product) _bnNoShadowVariantCache.set(product, entry);
+      return entry.promise;
+    }
+    function readPlainProductSource(baseSrc){
+      if(!baseSrc) return Promise.resolve(null);
+      return new Promise(function(resolve){
+        var img = new Image();
+        img.onload = function(){
+          var w = img.naturalWidth, h = img.naturalHeight;
+          resolve(w && h ? {src:baseSrc, ratio:w / h, productRect:{x:0,y:0,w:w,h:h},
+            rotate:0, baseSrc:baseSrc} : null);
         };
-        return window._bnGroundShadow.applyToProduct(draft, shadowCfg).then(function(){
-          return {src:draft.src, ratio:draft.ratio, productRect:draft.meta && draft.meta.productRect,
-            rotate:rotate, baseSrc:baseSrc};
-        });
-      }
-      var mode = keepShadow ? 'shadow' : 'plain';
-      var byMode = product && _bnNoShadowVariantCache.get(product);
-      var cache = byMode && byMode[mode];
-      if(cache && cache.signature === signature) return cache.promise;
-      var job = Promise.resolve(window._bnGroundShadow ? null :
-        loadScriptOnce('js/bn-shadow-plugin.js?v=20261113-solid-body')).then(compose);
-      if(product){
-        if(!byMode){ byMode = {}; _bnNoShadowVariantCache.set(product, byMode); }
-        var entry = {signature:signature, promise:job};
-        byMode[mode] = entry;
-        job = job.catch(function(error){
-          if(byMode[mode] === entry) delete byMode[mode];
-          throw error;
-        });
-        entry.promise = job;
-      }
-      return job;
+        img.onerror = function(){ resolve(null); };
+        img.src = baseSrc;
+      });
     }
     function postFrameMessage(frame, msg){
       try{
@@ -320,8 +306,9 @@
     }
     function sendFrameMessage(frame, msg){
       if(!frame || !frame.contentWindow) return Promise.resolve(false);
-      var noShadowFrame = isFixedAngleTemplateFrame(frame);
-      var keepShadow = !isNoShadowTemplateFrame(frame);
+      var templateName = templateFrameName(frame);
+      var searchProduct = /searchicon_product/i.test(templateName);
+      var noShadowFrame = searchProduct || /campaign_card|首頁logo牆/i.test(templateName);
       var productAssetMessage = msg && (msg.type === 'bn-product-add' || msg.type === 'bn-product-update-image');
       var orderedMessage = msg && (msg.type === 'bn-product-remove' || msg.type === 'bn-product-zorder');
       if(!noShadowFrame || (!productAssetMessage && !orderedMessage)){
@@ -333,27 +320,50 @@
       }
       return enqueueNoShadowFrameMessage(frame, function(){
         var product = findProductForAsset(msg);
-        return buildFixedAngleVariant(product, msg, keepShadow).then(function(asset){
-          if(!asset){ postFrameMessage(frame, msg); return false; }
+        var meta = product && product.meta || {};
+        var baseSrc = msg.baseSrc || (product && product.baseSrc) || meta.baseSrc;
+        if(searchProduct && !baseSrc && product && !(meta.groundShadow && meta.groundShadow.enabled)
+            && !(Number(msg.rotate == null ? meta.rotate : msg.rotate) || 0)){
+          baseSrc = msg.src;
+        }
+        return buildFixedAngleVariant(product, baseSrc, msg.ratio).catch(function(error){
+          if(searchProduct) return readPlainProductSource(baseSrc);
+          console.warn('[bn-editor] 固定角度商品圖產生失敗，暫時保留原圖', error);
+          return null;
+        }).then(function(asset){
+          if(!asset){
+            if(!searchProduct) postFrameMessage(frame, msg);
+            return false;
+          }
           var outgoing = Object.assign({}, msg, {
             src:asset.src, ratio:asset.ratio, productRect:asset.productRect,
-            rotate:asset.rotate, rotationBaked:true, baseSrc:asset.baseSrc
+            rotate:asset.rotate, rotationBaked:true, baseSrc:asset.baseSrc, shadowFree:true
           });
           postFrameMessage(frame, outgoing);
           if(msg.type === 'bn-product-add' && msg.preserveExistingLayout === true){
             postFrameMessage(frame, {
               type:'bn-product-update-image', id:outgoing.id, src:outgoing.src,
               ratio:outgoing.ratio, productRect:outgoing.productRect, rotate:outgoing.rotate,
-              rotationBaked:true, preserveFrame:true
+              rotationBaked:true, preserveFrame:true, shadowFree:true
             });
           }
           return true;
-        }).catch(function(error){
-          console.warn('[bn-editor] 固定角度商品圖產生失敗，暫時保留原圖', error);
-          postFrameMessage(frame, msg);
-          return false;
         });
       });
+    }
+    /* MS／等級外掛換影子色也必須走版型專用的無影、固定角度佇列，
+       只更新圖片，不 remove/add 商品，保留使用者調好的框。 */
+    function updateProductImageInPlace(product){
+      if(!product || !product.id) return Promise.resolve(false);
+      var meta = product.meta || {};
+      var msg = {type:'bn-product-update-image', id:product.id, src:product.src,
+        baseSrc:product.baseSrc || meta.baseSrc, ratio:product.ratio,
+        preserveFrame:true, keepScale:true, rotate:Number(meta.rotate) || 0,
+        productRect:meta.productRect};
+      var jobs = Array.prototype.map.call(document.querySelectorAll('.preview-block iframe'), function(frame){
+        return sendFrameMessage(frame, msg);
+      });
+      return Promise.all(jobs).then(function(results){ return results.some(function(sent){ return sent; }); });
     }
     function broadcast(msg){
       document.querySelectorAll('.preview-block iframe').forEach(function(f){ sendFrameMessage(f,msg); });
@@ -1414,6 +1424,7 @@
     var ENDORSER_NOTE_MAX_UNITS = 10;
     var _endorserRotateJobs = {};
     var _endorserRotatePromises = {};
+    var _endorserResetSeq = 0;
     var _editingEndorserSlot = null;
 
     function endorserSlotById(id){
@@ -1952,7 +1963,8 @@
       if(photoBtn){
         var photoFull = !firstEmptyEndorserSlot('photo');
         var photoHasAny = !!(window._bnEndorserPhoto || window._bnEndorserPhoto2);
-        photoBtn.textContent = photoFull ? '代言人照已達上限（2 張）' : (photoHasAny ? '＋ 新增代言人照' : '＋ 上傳代言人照');
+        photoBtn.textContent = photoFull ? '代言人照已達上限（2 張）' :
+          (photoHasAny ? '＋ 新增第 2 張代言人照' : '＋ 上傳代言人照');
         photoBtn.classList.toggle('has-img', photoHasAny);
         photoBtn.disabled = photoFull;
         photoBtn.style.opacity = photoFull ? '0.4' : '1';
@@ -1961,7 +1973,9 @@
       if(signBtn){
         var signFull = !firstEmptyEndorserSlot('sign');
         var signHasAny = !!(window._bnEndorserSign || window._bnEndorserSign2);
-        signBtn.textContent = signFull ? '簽名檔已達上限（2 張）' : (signHasAny ? '＋ 新增簽名檔' : '＋ 上傳簽名檔');
+        var waitingForPhoto = signFull && !window._bnEndorserSign2 && getEndorserImageCount() < 2;
+        signBtn.textContent = waitingForPhoto ? '需 2 張代言人照才能新增' :
+          (signFull ? '簽名檔已達上限（2 張）' : (signHasAny ? '＋ 新增第 2 張簽名檔' : '＋ 上傳簽名檔'));
         signBtn.classList.toggle('has-img', signHasAny);
         signBtn.disabled = signFull;
         signBtn.style.opacity = signFull ? '0.4' : '1';
@@ -1992,14 +2006,19 @@
         if(!file) return;
         var slotKey = firstEmptyEndorserSlot(kind);
         if(!slotKey) return;
+        var resetSeq = _endorserResetSeq;
         readFile(file).then(function(src){
+          if(resetSeq !== _endorserResetSeq) return null;
           return makeEndorserSlotFromSrc(slotKey, src, file.name, window[slotKey]);
         }).then(function(slot){
+          if(!slot || resetSeq !== _endorserResetSeq) return;
           window[slotKey] = slot;
           renderEndorserUI();
           broadcastEndorser(slotKey);
           markStateDirty();
-        })['catch'](function(){ BnDialog.alert(ENDORSER_LABEL[slotKey] + '讀取失敗，請換一張圖片再試'); });
+        })['catch'](function(){
+          if(resetSeq === _endorserResetSeq) BnDialog.alert(ENDORSER_LABEL[slotKey] + '讀取失敗，請換一張圖片再試');
+        });
       });
     }
 
@@ -2010,7 +2029,24 @@
     function endorserItemsSignature(items){
       return (items || []).map(workorderAssetKey).join('||');
     }
+    function endorserWorkorderClearRequested(payload){
+      /* 只有明確的空陣列才是清除；未提供欄位、或素材尚未解析成功時保留手動內容。 */
+      return !!(payload && payload.replaceEndorser === true &&
+        Array.isArray(payload.endorsers) && payload.endorsers.length === 0);
+    }
+    function clearWorkorderEndorserState(){
+      _endorserResetSeq++;
+      ENDORSER_SLOTS.forEach(function(slotKey){
+        window[slotKey] = null;
+        _endorserRotateJobs[slotKey] = (_endorserRotateJobs[slotKey] || 0) + 1;
+      });
+      window._bnEndorserClassifyMethod = '';
+      window._bnEndorserNote = {text:'', color:'', layouts:{}};
+      var inp = document.getElementById('bn-endorser-note-inp');
+      if(inp) inp.value = '';
+    }
     function endorserWorkorderNeedsApply(payload){
+      if(endorserWorkorderClearRequested(payload)) return true;
       var items = normalizeWorkorderAssets(payload && payload.endorsers, 'endorser');
       if(!payload || payload.replaceEndorser !== true || !items.length) return false;
       return endorserItemsSignature(items) !== (endorserNoteState().woSig || '') || !hasEndorserImage();
@@ -3757,8 +3793,9 @@
       var campaignCardProduct = normalizeWorkorderAssets([campaignCard.product], 'product')[0] || null;
       var campaignCardLogo = normalizeWorkorderAssets([campaignCard.logo], 'logo')[0] || null;
       /* 代言人照＋簽名檔／代言人小字：只有工單內容變了、或目前沒有時才套用（不覆蓋手動調整） */
+      var clearEndorser = endorserWorkorderClearRequested(payload);
       var replaceEndorser = endorserWorkorderNeedsApply(payload);
-      var endorserNoteText = endorserWorkorderNoteNeedsApply(payload) ? endorserWorkorderNoteText(payload) : '';
+      var endorserNoteText = (clearEndorser || endorserWorkorderNoteNeedsApply(payload)) ? endorserWorkorderNoteText(payload) : '';
       if(!replaceLogos && !replaceProducts && !replaceCampaignCard && !replaceEndorser && !endorserNoteText) return Promise.resolve(false);
 
       var seq = ++_bnWorkorderAssetApplySeq;
@@ -3787,7 +3824,7 @@
         })['catch'](function(){ return { ratio: item.ratio || 1 }; });
       })) : Promise.resolve([]);
 
-      var endorserJob = replaceEndorser ? buildWorkorderEndorserSlots(payload)['catch'](function(err){
+      var endorserJob = replaceEndorser && !clearEndorser ? buildWorkorderEndorserSlots(payload)['catch'](function(err){
         console.warn('[bn-editor] 工單代言人圖讀取失敗', err);
         return null;
       }) : Promise.resolve(null);
@@ -3853,6 +3890,7 @@
           renderProdList();
         }
 
+        if(clearEndorser) clearWorkorderEndorserState();
         if(endorserResult && (endorserResult.photo || endorserResult.sign)){
           window._bnEndorserPhoto = endorserResult.photo;
           window._bnEndorserSign = endorserResult.sign;
@@ -3867,7 +3905,7 @@
           var woNoteInp = document.getElementById('bn-endorser-note-inp');
           if(woNoteInp) woNoteInp.value = endorserNoteText;
         }
-        if((endorserResult && (endorserResult.photo || endorserResult.sign)) || endorserNoteText){
+        if(clearEndorser || (endorserResult && (endorserResult.photo || endorserResult.sign)) || endorserNoteText){
           renderEndorserUI();
           broadcastAllEndorser();
         }
@@ -5082,6 +5120,7 @@
     };
     window._bnSyncLogoLayoutSelection = syncLogoLayoutSelection;
     window._bnRenderProdList = function(){ renderProdList(); };
+    window._bnUpdateProductImageInPlace = updateProductImageInPlace;
     window._bnRequestProductLayouts = requestProductLayouts;
     window._bnSyncLayoutSnapshot = syncLayoutSnapshot;
     window._bnApplyWorkorderAssets = function(payload){

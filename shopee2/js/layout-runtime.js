@@ -1881,6 +1881,7 @@
 
     /* 商品新增 */
     if (e.data.type === 'bn-product-add') {
+      if(_bnSearchIconProductTemplate && !e.data.shadowFree) return;
       if (_bnCampaignCardTemplate && document.body.dataset.campaignCardProductManaged === '1' &&
           e.data.id !== 'campaign-card-workorder-product') return;
       var pzone = getProductZone(); if(!pzone) return;
@@ -2031,6 +2032,7 @@
        畫面上的圖片永遠不會更新，只有下載時透過 bn-product-add 重新整批送一次
        商品資料，才會不小心把正確結果帶出來。 */
     if (e.data.type === 'bn-product-update-image') {
+      if(_bnSearchIconProductTemplate && !e.data.shadowFree) return;
       var pzoneU = getProductZone(); if(!pzoneU) return;
       var boxU = pzoneU.querySelector('.bn-prod-box[data-id="'+e.data.id+'"]');
       if(boxU){
@@ -2261,8 +2263,7 @@
       return;
     }
 
-    /* 方/橫配對版位同步人物圖位置——跟商品的 bn-product-layout-apply 一樣，
-       唯一差異是「不做邊界 clamp」，因為人物圖本來就可以超出範圍/畫布。 */
+    /* 方橫版位同步人物圖的位置，目標版位會套用自己的漸層界線。 */
     if (e.data.type === 'bn-character-layout-apply') {
       var czone6 = getProductZone(); if(!czone6) return;
       var box6 = czone6.querySelector('.bn-char-box[data-id="'+e.data.id+'"]');
@@ -3750,7 +3751,7 @@
   }
 
   /* 2026-11-14：人物（人物圖、代言人照）上緣不能超過商品範圍（作圖區）上緣，跟商品一樣；
-     下方、左右維持原本可出血的規則。拖曳、縮放、自動排版、還原存檔後都會經過這裡。 */
+     下方可出血，水平方向依各版型的漸層分界處理。 */
   function clampPersonTop(box){
     if(!box || !box.style) return;
     var isPerson = box.classList.contains('bn-char-box') || (box.dataset && box.dataset.endorser === 'photo');
@@ -3758,6 +3759,118 @@
     var t = parseFloat(box.style.top);
     if(isFinite(t) && t < 0) box.style.top = '0px';
   }
+  /* 人物的左右分界取自版型漸層的外緣，三個圖層都用畫布原始座標。 */
+  function getPersonSideLimits(box, source){
+    if(box.dataset.endorser === 'sign') return null;
+    var zone = box.parentElement;
+    var canvas = document.getElementById('canvas');
+    if(!canvas || !zone || zone.parentElement !== canvas) return null;
+    var leftGradient = canvas.querySelector('.漸層左');
+    if(!leftGradient) return null;
+    var zoneLeft = parseFloat(window.getComputedStyle(zone).left);
+    var left = parseFloat(window.getComputedStyle(leftGradient).left) - zoneLeft;
+    if(!isFinite(left)) return null;
+    box.dataset.bnPersonSideLimits = '1';
+    var right = Infinity;
+    if(/^SCBN_APP$/i.test(fname)){
+      var rightGradient = canvas.querySelector('.漸層右');
+      if(!rightGradient) return null;
+      var style = window.getComputedStyle(rightGradient);
+      right = parseFloat(style.left) + parseFloat(style.width) - zoneLeft;
+      if(!(right > left)) return null;
+    }
+    var img = box.querySelector('img');
+    if(!img) return null;
+    var alpha = getPersonAlphaBounds(box, source || img);
+    if(!alpha || alpha.right <= alpha.left) return null;
+    var edges = projectPersonAlpha(alpha, img.style.transform);
+    return {left:left, right:right, imageWidth:alpha.width, imageHeight:alpha.height, edges:edges};
+  }
+
+  /* 每張來源圖只讀一次 alpha。每列保留兩端，旋轉時仍可忽略透明留白。 */
+  function getPersonAlphaBounds(box, img){
+    var cached = box._bnPersonAlphaBounds;
+    if(cached && cached.src === img.src) return cached;
+    var width = img.naturalWidth, height = img.naturalHeight;
+    if(!img.complete || !width || !height) return null;
+    var bounds = {src:img.src, width:width, height:height, left:0, right:width, rows:null};
+    try{
+      var surface = document.createElement('canvas');
+      surface.width = width;
+      surface.height = height;
+      var ctx = surface.getContext('2d', {willReadFrequently:true});
+      ctx.drawImage(img, 0, 0);
+      var pixels = ctx.getImageData(0, 0, width, height).data;
+      var rows = new Int32Array(height * 2);
+      var left = width, right = 0;
+      for(var y = 0; y < height; y++){
+        var row = y * width * 4 + 3;
+        var start = 0, end = width;
+        while(start < end && pixels[row + start * 4] === 0) start++;
+        if(start === end) continue;
+        while(pixels[row + (end - 1) * 4] === 0) end--;
+        rows[y * 2] = start;
+        rows[y * 2 + 1] = end;
+        left = Math.min(left, start);
+        right = Math.max(right, end);
+      }
+      bounds.left = left;
+      bounds.right = right;
+      bounds.rows = rows;
+    }catch(_){
+      /* 無法讀取像素時，以圖片的完整尺寸限制位置。 */
+    }
+    box._bnPersonAlphaBounds = bounds;
+    return bounds;
+  }
+
+  function projectPersonAlpha(alpha, transform){
+    var centerX = alpha.width / 2, centerY = alpha.height / 2;
+    if(!transform) return {left:alpha.left - centerX, right:alpha.right - centerX};
+    var rotation = new DOMMatrixReadOnly(transform);
+    var x = rotation.a, y = rotation.c;
+    if(!alpha.rows){
+      var half = Math.abs(x) * centerX + Math.abs(y) * centerY;
+      return {left:-half, right:half};
+    }
+    var left = Infinity, right = -Infinity;
+    for(var row = 0; row < alpha.height; row++){
+      var start = alpha.rows[row * 2], end = alpha.rows[row * 2 + 1];
+      if(!end) continue;
+      left = Math.min(left, x * ((x >= 0 ? start : end) - centerX)
+        + y * ((y >= 0 ? row : row + 1) - centerY));
+      right = Math.max(right, x * ((x >= 0 ? end : start) - centerX)
+        + y * ((y >= 0 ? row + 1 : row) - centerY));
+    }
+    return {left:left, right:right};
+  }
+
+  function fitPersonSideLimits(rect, limits){
+    var scale = Math.min(rect.width / limits.imageWidth, rect.height / limits.imageHeight);
+    var left = rect.width / 2 + limits.edges.left * scale;
+    var right = rect.width / 2 + limits.edges.right * scale;
+    var fit = Math.min(1, (limits.right - limits.left) / (right - left));
+    if(fit < 1){
+      rect.left += rect.width * (1 - fit) / 2;
+      rect.top += rect.height * (1 - fit) / 2;
+      rect.width *= fit;
+      rect.height *= fit;
+    }
+    rect.left = Math.max(limits.left - left * fit, Math.min(rect.left, limits.right - right * fit));
+  }
+
+  function clampPersonHorizontally(box, source){
+    var limits = getPersonSideLimits(box, source);
+    if(!limits) return false;
+    var rect = endorserBoxRect(box);
+    if(!(rect.width > 0 && rect.height > 0)) return false;
+    var left = rect.left, width = rect.width;
+    fitPersonSideLimits(rect, limits);
+    if(Math.abs(rect.left - left) < 0.0001 && Math.abs(rect.width - width) < 0.0001) return false;
+    setEndorserBoxRect(box, rect.left, rect.top, rect.width, rect.height);
+    return true;
+  }
+
   function syncCharGradientOverlay(box){
     if(!box) return;
     clampPersonTop(box);
@@ -3767,6 +3880,7 @@
       if(noMask) noMask.style.display = 'none';
       return;
     }
+    clampPersonHorizontally(box);
     var mask = ensureCharGradientMask(box);
     var img = box.querySelector('img');
     var canvas = document.getElementById('canvas');
@@ -3836,7 +3950,15 @@
     var drawX = (boxWidth - drawW) / 2;
     var drawY = (boxHeight - drawH) / 2;
     ctx.globalCompositeOperation = 'destination-in';
+    ctx.save();
+    if(img.style.transform){
+      var rotation = new DOMMatrixReadOnly(img.style.transform);
+      ctx.translate(boxWidth / 2, boxHeight / 2);
+      ctx.transform(rotation.a, rotation.b, rotation.c, rotation.d, 0, 0);
+      ctx.translate(-boxWidth / 2, -boxHeight / 2);
+    }
     ctx.drawImage(img, drawX, drawY, drawW, drawH);
+    ctx.restore();
     ctx.globalCompositeOperation = 'source-over';
 
     /* ddcard 的最下方「下保護」是背景色實體色塊，不應再受人物 alpha
@@ -3865,7 +3987,12 @@
     var img = document.createElement('img');
     img.src = data.src;
     img.style.cssText = 'width:100%;height:100%;object-fit:contain;pointer-events:none;display:block;';
-    img.addEventListener('load', function(){ syncCharGradientOverlay(box); });
+    img.addEventListener('load', function(){
+      var clamped = clampPersonHorizontally(box);
+      if(clamped && box.dataset.slot === '_bnEndorserPhoto') arrangeEndorser();
+      else syncCharGradientOverlay(box);
+      if(clamped) postCharacterLayout(box, {snapshotOnly:true});
+    });
     box.appendChild(img);
     ['nw','ne','sw','se'].forEach(function(c){
       var h = document.createElement('div'); h.dataset.corner = c;
@@ -3900,8 +4027,7 @@
     box.style.height = h + 'px';
   }
 
-  /* 套用已存的位置/大小（暫存還原、方橫配對同步）。刻意不做邊界 clamp——
-     人物圖本來就可以超出商品範圍，甚至超出畫布邊緣。 */
+  /* 套用已存的位置及大小，接著由共用的漸層更新流程套用人物邊界。 */
   function applySavedCharLayout(box, zone, layout){
     if(!layout) return false;
     var cs = window.getComputedStyle(zone);
@@ -3974,8 +4100,7 @@
     });
   }
 
-  /* 跟 setupProdDrag 幾乎一樣，唯一差異：完全不做邊界 clamp，
-     人物圖可以自由拖到商品範圍外、甚至畫布外。 */
+  /* 人物拖曳與縮放的結果由漸層更新流程統一套用版型界線。 */
   function setupCharDrag(box, zone){
     var drag = null;
     function finishDrag(){if(drag&&drag.changed)postCharacterLayout(box);drag=null;box.style.outline='2px solid transparent';}
@@ -4431,8 +4556,7 @@
     return box;
   }
 
-  /* 跟人物圖一樣不做邊界 clamp（可以超出商品範圍／畫布）。
-     代言人照、簽名檔、小字各自獨立：拖哪個只動哪個，不會連帶拉動另外兩個。
+  /* 代言人照、簽名檔、小字各自獨立：拖哪個只動哪個，不會連帶拉動另外兩個。
      簽名檔與小字的位置以「相對代言人照」記錄（photoRel），連動到其他版位時
      照各版位自己的代言人照擺放，三者在每個版位都一樣靠近，不會因版位比例被拉開。 */
   function setupEndorserDrag(box, zone){
@@ -4545,7 +4669,8 @@
       e.stopPropagation(); e.preventDefault();
       var br = box.getBoundingClientRect();
       var cx = br.left + br.width/2, cy = br.top + br.height/2;
-      rot = {cx:cx, cy:cy, start:Math.atan2(e.clientY - cy, e.clientX - cx), base:parseFloat(box.dataset.rotate) || 0, delta:0};
+      rot = {cx:cx, cy:cy, start:Math.atan2(e.clientY - cy, e.clientX - cx), base:parseFloat(box.dataset.rotate) || 0, delta:0,
+        rect:box.dataset.endorser === 'photo' ? endorserBoxRect(box) : null};
       rotHandle.setPointerCapture(e.pointerId);
       rotHandle.style.cursor = 'grabbing';
       box.style.outline = '2px solid '+ENDORSER_COLOR;
@@ -4564,18 +4689,27 @@
       rot.delta = normDeg(total - rot.base);
       var img = box.querySelector('img');
       if(img){ img.style.transformOrigin = '50% 50%'; img.style.transform = 'rotate(' + rot.delta + 'deg)'; }
+      if(rot.rect){
+        var rect = rot.rect;
+        setEndorserBoxRect(box, rect.left, rect.top, rect.width, rect.height);
+        syncCharGradientOverlay(box);
+      }
       if(rotBadge) rotBadge.textContent = fmtDeg(total);
     });
     function rotEnd(){
       if(!rot) return;
-      var delta = rot.delta; rot = null;
+      var delta = rot.delta, rect = rot.rect; rot = null;
       rotHandle.style.cursor = 'grab';
       box.style.outline = '2px solid transparent';
       if(rotBadge) rotBadge.style.display = 'none';
       var img = box.querySelector('img');
-      if(Math.abs(delta) < 0.5){ if(img) img.style.transform = ''; return; }
       /* CSS 預覽先留著，父頁烘好新圖送 bn-endorser-update-image 時一併清掉 */
-      if(!postRotate({delta:delta}) && img) img.style.transform = '';
+      if(Math.abs(delta) >= 0.5 && postRotate({delta:delta})) return;
+      if(img) img.style.transform = '';
+      if(rect){
+        setEndorserBoxRect(box, rect.left, rect.top, rect.width, rect.height);
+        syncCharGradientOverlay(box);
+      }
     }
     rotHandle.addEventListener('pointerup', rotEnd);
     rotHandle.addEventListener('pointercancel', rotEnd);
@@ -4614,6 +4748,7 @@
       }
       img.src = data.src;
       img.style.transform = '';
+      clampPersonHorizontally(box, tmp);
       syncCharGradientOverlay(box);
       /* 每個版位都會各自收到同一張新圖並自己換算框，只回報位置、不觸發方橫連動，
          否則幾個版位同時回報會互相覆蓋。簽名檔／小字不跟著照片移動，只更新相對位置。
@@ -4739,6 +4874,7 @@
     });
     var softs = found0.filter(function(o){ return o.kind === 'cta'; });
     var P0 = photo ? endorserBoxRect(photo) : null;
+    var photoLimits = photo && getPersonSideLimits(photo);
     var S0 = sign ? endorserBoxRect(sign) : null;
     var N0 = note ? {left:parseFloat(note.style.left) || 0, top:parseFloat(note.style.top) || 0,
       width:nm ? nm.w : note.offsetWidth, height:nm ? nm.h : note.offsetHeight} : null;
@@ -4764,6 +4900,7 @@
           else if(pl + P.width > g.CW) P.left -= (pl + P.width - g.CW);
         } else P.left = (g.CW - P.width) / 2 - g.ZX;
         if(P.top + g.ZY < 0) P.top = -g.ZY;
+        if(photoLimits) fitPersonSideLimits(P, photoLimits);
       }
       if(S0) S = (P && signRel) ? endorserPlaceByPhotoRel(signRel, P, em, S0.width, S0.height)
         : {left:S0.left + dx, top:S0.top + dy, width:S0.width, height:S0.height};
@@ -4868,6 +5005,7 @@
         var pr = endorserRectFromFrame(photo._bnFrame, g, endorserImgRatio(photo));
         if(pr) setEndorserBoxRect(photo, pr.left, pr.top, pr.width, pr.height);
       }
+      clampPersonHorizontally(photo);
       P = endorserBoxRect(photo);
     }
     if(noteOn){
