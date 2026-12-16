@@ -11,7 +11,7 @@
  *         logo 物件（讀取 lg.src／lg.shape／lg.plate／lg.plateColor／
  *         lg.bgType／lg.bgColor，不會修改傳入的物件本身）
  *     result = { shape: 'square'|'horizontal', plate: boolean,
- *                editorPosition: {zoom, offsetX, offsetY} }
+ *                editorPosition: {zoom, offsetX, offsetY, plateFrameRatio?} }
  *     縮放與位移以完整放入視窗的 LOGO 尺寸為基準。
  *     onCancel 是選填：使用者按取消／×／Esc／點背景關閉時呼叫，沒有 result。
  * ============================================================ */
@@ -188,6 +188,7 @@
         offsetY: (state.imgTop + state.imgH / 2 - f.h / 2) / fit.h
       }
     };
+    if(state.plate) result.editorPosition.plateFrameRatio = f.w / f.h;
     var cb = state.callbacks;
     close();
     if(cb && typeof cb.onConfirm === 'function') cb.onConfirm(result);

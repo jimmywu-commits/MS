@@ -1216,9 +1216,15 @@
     var capsuleLayout = /首頁logo牆|campaign_card/i.test(fname || '');
     return !!(lg && lg.plate && lg.src && !capsuleLayout);
   }
-  /* 跟 BNLogoTrim.plate() 同一套 padding／圓角算法，兩邊要一起改。 */
-  function _bnPlateBoxFromContentSize(w, h, shape){
+  function _bnPlateBoxFromContentSize(w, h, shape, frameRatio){
     var cw, ch, dx, dy;
+    if(frameRatio > 0 && isFinite(frameRatio)){
+      /* 依編輯視窗的外框比例等比置中，縮放與位移就會使用相同的起點。 */
+      cw = Math.max(w, h * frameRatio);
+      ch = cw / frameRatio;
+      return {cw:cw, ch:ch, dx:(cw - w) / 2, dy:(ch - h) / 2};
+    }
+    /* 舊暫存沿用 BNLogoTrim.plate() 的留白。 */
     if(shape === 'horizontal'){
       var padY = Math.round(h * 0.22);
       ch = h + padY * 2;
@@ -1294,7 +1300,8 @@
       var w = img.naturalWidth, h = img.naturalHeight;
       var shape = lg.shape === 'horizontal' ? 'horizontal' : 'square';
       if(!(w > 0 && h > 0) || wrap.parentNode !== zone) return;
-      wrap._bnPlateBox = _bnPlateBoxFromContentSize(w, h, shape);
+      var frameRatio = lg.editorPosition && lg.editorPosition.plateFrameRatio;
+      wrap._bnPlateBox = _bnPlateBoxFromContentSize(w, h, shape, frameRatio);
       wrap.style.borderRadius = shape === 'horizontal' ? '9999px' : '50%';
       wrap.style.backgroundColor = lg.plateColor || '#fff';
       if(onReady) onReady();
