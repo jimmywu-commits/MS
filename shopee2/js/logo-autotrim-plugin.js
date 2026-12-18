@@ -109,7 +109,12 @@
     var bg = null;
     var whiteBackground = false;
     if (!hasAlpha) {
-      var pts = [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]];
+      /* JPG 最外緣常有壓縮／縮圖產生的亮色雜點；從邊角稍往內取樣，
+         才能取得圖面真正的底色（例如藍底 Vivo Logo）。 */
+      var insetX = Math.min(Math.floor((w - 1) / 2), Math.max(1, Math.round(w * 0.02)));
+      var insetY = Math.min(Math.floor((h - 1) / 2), Math.max(1, Math.round(h * 0.02)));
+      var pts = [[insetX, insetY], [w - 1 - insetX, insetY],
+        [insetX, h - 1 - insetY], [w - 1 - insetX, h - 1 - insetY]];
       var cs = [];
       pts.forEach(function (pt) {
         var i = (pt[1] * w + pt[0]) * 4;

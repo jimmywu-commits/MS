@@ -69,14 +69,15 @@
   }
   var selectionStyle=document.createElement('style');selectionStyle.id='bn-object-selection-style';
   selectionStyle.textContent='.bn-prod-box:not([data-bn-selected="1"])>[data-corner],.bn-prod-box:not([data-bn-selected="1"])>[data-rotate-handle],.bn-prod-box:not([data-bn-selected="1"])>[data-rotate-badge],.bn-char-box:not([data-bn-selected="1"])>[data-corner],.bn-char-box:not([data-bn-selected="1"])>[data-rotate-handle],.bn-char-box:not([data-bn-selected="1"])>[data-rotate-badge]{display:none!important;}'
-    +'.bn-endorser-note[data-bn-selected="1"]{outline-color:#a855f7!important;}';
+    +'.bn-endorser-note[data-bn-selected="1"],.bn-endorser-note2[data-bn-selected="1"]{outline-color:#a855f7!important;}';
   document.head.appendChild(selectionStyle);
   function selectCanvasObject(box){
-    document.querySelectorAll('.bn-prod-box[data-bn-selected],.bn-char-box[data-bn-selected],.bn-endorser-note[data-bn-selected]').forEach(function(el){if(el!==box)el.removeAttribute('data-bn-selected');});
+    document.querySelectorAll('.bn-prod-box[data-bn-selected],.bn-char-box[data-bn-selected],.bn-endorser-note[data-bn-selected],.bn-endorser-note2[data-bn-selected]').forEach(function(el){if(el!==box)el.removeAttribute('data-bn-selected');});
     if(box)box.setAttribute('data-bn-selected','1');
   }
   document.addEventListener('pointerdown',function(event){
-    var box=event.target.closest&&event.target.closest('.bn-prod-box,.bn-char-box,.bn-endorser-note');
+    if(_bnActiveCapture) return;
+    var box=event.target.closest&&event.target.closest('.bn-prod-box,.bn-char-box,.bn-endorser-note,.bn-endorser-note2');
     selectCanvasObject(box||null);
   },true);
 
@@ -1334,7 +1335,7 @@
     var h = natRatio > 0 ? w / natRatio : layout.heightPct * zh;
     var left = layout.leftPct * zw;
     var top = (layout.topPct + layout.heightPct / 2) * zh - h / 2;
-    var wrap = img.closest && img.closest('.bn-logo-plate-wrap');
+    var wrap = img.closest && img.closest('.bn-logo-plate-wrap,.bn-logo-slot');
     zone.style.overflow = 'hidden';
     img.dataset.manualLayout = '1';
     img.dataset.ratio = (w && h) ? w / h : 1;
@@ -1370,6 +1371,19 @@
         }
       }, '*');
     }catch(_){}
+  }
+
+  /* 記住最新的商品可見清單：商品圖片非同步載入或版位重建後，
+     新建的 DOM 節點也要套用 3.5 品規則。 */
+  var _bnProductVisibilityState = null;
+  function applyBnProductVisibility(zone){
+    if(!zone || !_bnProductVisibilityState) return;
+    if(_bnSingleProductOnlyTemplate || _bnHomepageLogoWallTemplate){ applySingleProductOnlyIfNeeded(zone); return; }
+    var state = _bnProductVisibilityState;
+    zone.querySelectorAll('.bn-prod-box').forEach(function(box){
+      box.style.display = !state.hasChar || !state.visibleIds || state.visibleIds.indexOf(box.dataset.id) !== -1 ? '' : 'none';
+    });
+    applyCharacterZ();
   }
 
   window.addEventListener('message', function(e) {
@@ -1624,7 +1638,7 @@
 
       /* .bn-logo-plate-wrap 是加圓邊底色時包住 LOGO 的固定外框，要連著一起
          移除，否則外框會變成孤兒節點一直留在版位裡（看起來像疊了好幾層）。 */
-      Array.from(zone.querySelectorAll('img.bn-logo-img, .bn-logo-plate-wrap')).forEach(function(i){i.remove();});
+      Array.from(zone.querySelectorAll('.bn-logo-slot, img.bn-logo-img, .bn-logo-plate-wrap')).forEach(function(i){i.remove();});
       /* 還原 display 避免舊設定殘留 */
       zone.style.display = ''; zone.style.alignItems = '';
 
@@ -1699,7 +1713,7 @@
       zone.style.overflow   = 'hidden';
 
       function _fitHorizontalLogos(logosToPlace, alignMode){
-        var gap = 15;
+        var gap = 24;
         var zoneW = parseFloat(window.getComputedStyle(zone).width) || 490;
         var zoneH = parseFloat(window.getComputedStyle(zone).height) || 50;
         var logoFitH = zoneH;
@@ -1719,12 +1733,18 @@
         zone.style.gap = '';
         zone.style.transformOrigin = '';
         function relayout(){
-          var widths = imgs.map(function(item){
+          var widths = imgs.map(function(item, i){
             var isWrap = item.classList && item.classList.contains('bn-logo-plate-wrap');
             var box = isWrap && item._bnPlateBox;
-            var nw = box ? box.cw : item.naturalWidth;
-            var nh = box ? box.ch : item.naturalHeight;
-            var ratio = nw && nh ? nw / nh : 1;
+            var isSlot = item.classList && item.classList.contains('bn-logo-slot');
+            var source = isSlot ? item.firstElementChild : item;
+            var nw = box ? box.cw : source.naturalWidth;
+            var nh = box ? box.ch : source.naturalHeight;
+            /* 多張未加底色的 LOGO，以編輯視窗的方／橫裁切框計算寬度，
+               不能用原圖比例，否則框寬與預覽不同。 */
+            var editorFrameRatio = logosToPlace[i].editorPosition && Number(logosToPlace[i].editorPosition.frameRatio);
+            var ratio = isSlot ? (editorFrameRatio > 0 && isFinite(editorFrameRatio) ? editorFrameRatio :
+              (logosToPlace[i].shape === 'horizontal' ? 2 : 1)) : (nw && nh ? nw / nh : 1);
             return Math.min(logoMaxW, Math.max(1, Math.round(logoFitH * ratio)));
           });
           var total = widths.reduce(function(a,b){ return a + b; }, 0) + gap * Math.max(0, widths.length - 1);
@@ -1736,6 +1756,7 @@
           imgs.forEach(function(item, i){
             if(item.dataset.manualLayout === '1'){ x += widths[i] + gap; return; }
             var isWrap = item.classList && item.classList.contains('bn-logo-plate-wrap');
+            var isSlot = item.classList && item.classList.contains('bn-logo-slot');
             item.style.position = 'absolute';
             item.style.left = Math.round(x) + 'px';
             item.style.top = '50%';
@@ -1743,6 +1764,25 @@
             if(isWrap){
               /* 外框與內層原圖用同一個縮放比例，才能在 50px 高的橫版完整顯示。 */
               _bnFitPlatedLogo(item, widths[i], zoneH, logosToPlace[i].editorPosition);
+            } else if(isSlot){
+              /* 區塊比例照編輯視窗，原圖在區塊內等比 contain 後再套用編輯縮放／位移。 */
+              var slotImg = item.firstElementChild;
+              var naturalRatio = slotImg.naturalWidth && slotImg.naturalHeight ? slotImg.naturalWidth / slotImg.naturalHeight : 1;
+              var frameRatio = logosToPlace[i].editorPosition && Number(logosToPlace[i].editorPosition.frameRatio);
+              if(!(frameRatio > 0) || !isFinite(frameRatio)) frameRatio = logosToPlace[i].shape === 'horizontal' ? 2 : 1;
+              var slotW = widths[i];
+              var slotH = Math.min(zoneH, slotW / frameRatio);
+              var fitW = Math.min(slotW, slotH * naturalRatio);
+              var fitH = fitW / naturalRatio;
+              var fitLeft = (slotW - fitW) / 2;
+              var fitTop = (slotH - fitH) / 2;
+              item.style.width = slotW + 'px';
+              item.style.height = slotH + 'px';
+              slotImg.style.width = fitW + 'px';
+              slotImg.style.height = fitH + 'px';
+              slotImg.style.left = fitLeft + 'px';
+              slotImg.style.top = fitTop + 'px';
+              _bnApplyLogoEditorPosition(slotImg, item, fitLeft, fitTop, fitW, fitH, logosToPlace[i].editorPosition);
             } else {
               item.style.width = widths[i] + 'px';
               item.style.height = 'auto';
@@ -1772,6 +1812,17 @@
           if(bnLogoRoundCss(lg)) img.style.borderRadius = '10px';
           img.onload = relayout;
           img.onerror = relayout;
+          if(logosToPlace.length > 1 || !_bnSingleLogoTemplate){
+            var slot = document.createElement('div');
+            slot.className = 'bn-logo-slot';
+            slot.style.cssText = 'position:absolute;overflow:hidden;pointer-events:none;';
+            img.style.cssText += 'position:absolute;display:block;object-fit:contain;pointer-events:none;';
+            slot.appendChild(img);
+            imgs.push(slot);
+            zone.appendChild(slot);
+            img.src = bnLogoShownSrc(lg);
+            return;
+          }
           img.src = bnLogoShownSrc(lg);
           imgs.push(img);
           zone.appendChild(img);
@@ -1788,7 +1839,17 @@
         zone.style.gap = '';
         zone.style.transformOrigin = '';
         var sqLg = logos[0];
-        if(_bnLogoPlateActive(sqLg)){
+        if(/^sba_pc(\.|$)/i.test(fnLow) && !sqLg.plate && !sqLg.round &&
+           (sqLg.bgType === 'solid' || sqLg.bgType === 'white') && /^#[0-9a-f]{6}$/i.test(sqLg.bgColor || '')){
+          /* 只有未包圓邊、且原圖確實有底色時才延伸填滿 PC 方形區。
+             已包邊的 LOGO 保留畫布背景，不再多一層方形底色。 */
+          zone.style.background = sqLg.bgColor;
+        }
+        if(sqLg.shape === 'horizontal' && !_bnLogoPlateActive(sqLg)){
+          /* SBA_PC 等固定方形版位也沿用編輯器的橫式裁切框，
+             等比放進方形 LOGO 範圍；不能把橫式縮放套在整個方框上。 */
+          _fitHorizontalLogos(logos, 'center');
+        } else if(_bnLogoPlateActive(sqLg)){
           _bnBuildPlatedLogoWrap(sqLg, zone);
         } else {
         var sqImg = new Image(); sqImg.className = 'bn-logo-img';
@@ -1821,10 +1882,10 @@
         zone.appendChild(sqImg);
         }
       } else if(isHBN){
-        /* 橫式左齊：單張最多 200px；多 LOGO 含 15px 間距總寬最多 490px，且不超過 logo 範圍，避免裁切。 */
+        /* 橫式左齊：單張最多 200px；多 LOGO 含 24px 間距總寬最多 490px，且不超過 logo 範圍，避免裁切。 */
         _fitHorizontalLogos(logos, 'left');
       } else if(isMultiCenter){
-        /* 橫式置中：單張最多 200px；多 LOGO 含 15px 間距總寬最多 490px，且不超過 logo 範圍，避免裁切。 */
+        /* 橫式置中：單張最多 200px；多 LOGO 含 24px 間距總寬最多 490px，且不超過 logo 範圍，避免裁切。 */
         _fitHorizontalLogos(logos, 'center');
       } else if(isIGSquare){
         /* IG方：單張，依較大邊 contain 縮放，置中不裁切 */
@@ -1855,7 +1916,7 @@
         zone.appendChild(img0);
         }
       } else {
-        /* 其他橫式：單張最多 200px；多 LOGO 含 15px 間距總寬最多 490px，且不超過 logo 範圍，避免裁切。 */
+        /* 其他橫式：單張最多 200px；多 LOGO 含 24px 間距總寬最多 490px，且不超過 logo 範圍，避免裁切。 */
         _fitHorizontalLogos(logos, 'center');
       }
 
@@ -2012,6 +2073,7 @@
       layoutProducts(pzone);
       applyCharacterZ();
       applySingleProductOnlyIfNeeded(pzone);
+      applyBnProductVisibility(pzone);
     }
 
     if (e.data.type === 'bn-product-remove') {
@@ -2248,17 +2310,10 @@
        _bnSingleProductOnlyTemplate／首頁 LOGO 牆的版位無視這則訊息帶來的可見度規則，
        固定套用自己的「只留指定商品、人物圖完全不顯示」規則。 */
     if (e.data.type === 'bn-character-visibility') {
+      _bnProductVisibilityState = {hasChar:!!e.data.hasChar,
+        visibleIds:Array.isArray(e.data.visibleIds) ? e.data.visibleIds.map(String) : null};
       var czone4 = getProductZone(); if(!czone4) return;
-      if(_bnSingleProductOnlyTemplate || _bnHomepageLogoWallTemplate){ applySingleProductOnlyIfNeeded(czone4); return; }
-      var visibleIds = e.data.visibleIds;
-      var hasChar = !!e.data.hasChar;
-      czone4.querySelectorAll('.bn-prod-box').forEach(function(b){
-        if(!hasChar || !visibleIds){ b.style.display = ''; return; }
-        b.style.display = (visibleIds.indexOf(b.dataset.id) !== -1) ? '' : 'none';
-      });
-      /* 誰是「目前最上層可見商品」可能因這次可見度變化而改變，
-         人物的 z-index 要重新算一次，不然會停留在舊的最上層商品基準上。 */
-      applyCharacterZ();
+      applyBnProductVisibility(czone4);
       return;
     }
 
@@ -2327,6 +2382,7 @@
       syncCharGradientOverlay(ebox);
       applyCharacterZ();
       arrangeEndorser();
+      applyBnProductVisibility(ezone);
       setTimeout(function(){ postCharacterLayout(ebox,{snapshotOnly:true}); }, 0);
       return;
     }
@@ -2371,7 +2427,8 @@
 
     if (e.data.type === 'bn-endorser-note') {
       if(!_bnEndorserTemplate) return;
-      applyEndorserNoteMessage(e.data);
+      if(e.data.noteIndex === 2) applyEndorserNote2Message(e.data);
+      else applyEndorserNoteMessage(e.data);
       return;
     }
 
@@ -2387,16 +2444,17 @@
 
     if (e.data.type === 'bn-endorser-note-layout-apply') {
       if(!_bnEndorserTemplate) return;
-      var enote = getEndorserNoteEl(false);
+      var enote = e.data.noteIndex === 2 ? getEndorserNote2El(false) : getEndorserNoteEl(false);
       if(enote){
         enote._bnLayout = e.data.layout ? JSON.parse(JSON.stringify(e.data.layout)) : null;
         var nzone = getProductZone();
         if(e.data.layout && nzone){
           var ninfo = endorserSrcInfo(e.data.layout);
           enote._bnLayoutSrc = ninfo.src;
-          nzone.dataset.endorserAuto = ninfo.auto ? '1' : '0';
+          if(e.data.noteIndex !== 2) nzone.dataset.endorserAuto = ninfo.auto ? '1' : '0';
         }
-        arrangeEndorser();
+        if(e.data.noteIndex === 2) arrangeEndorserNote2();
+        else arrangeEndorser();
       }
       return;
     }
@@ -2641,7 +2699,14 @@
         [_iconRasterEls||[],_gradRasterEls||[]].forEach(function(list){list.forEach(function(o){try{if(o.cnv&&o.cnv.parentNode)o.cnv.remove();}catch(_){}});});
         captureStyles.forEach(function(o){
           if(!o.el||!o.el.isConnected)return;
-          try{o.style===null?o.el.removeAttribute('style'):o.el.setAttribute('style',o.style);o.cls===null?o.el.removeAttribute('class'):o.el.setAttribute('class',o.cls);}catch(_){}
+          try{
+            o.style===null?o.el.removeAttribute('style'):o.el.setAttribute('style',o.style);
+            o.cls===null?o.el.removeAttribute('class'):o.el.setAttribute('class',o.cls);
+            if(o.selected!==undefined){
+              if(o.selected===null)o.el.removeAttribute('data-bn-selected');
+              else o.el.setAttribute('data-bn-selected',o.selected);
+            }
+          }catch(_){}
         });
         window.__bnContentWarningCaptureActive=!!captureOldWarning;window.__bnLogoWallShadowSpecs=captureOldShadows;
         var failure=error?{code:error.code||'CAPTURE_FAILED',message:String(error.message||'截圖失敗，請重試。').slice(0,300),stage:error.stage||captureContext.stage}:null;
@@ -2651,11 +2716,13 @@
       bnPrepareCaptureAssets(captureContext).then(function(){
         if(captureContext.done)return;
         if(!_cv)throw bnCaptureError('NO_CANVAS','找不到版位畫布。','prepare');
-        captureStyles=[_cv].concat(Array.prototype.slice.call(_cv.querySelectorAll('*'))).map(function(el){return {el:el,style:el.getAttribute('style'),cls:el.getAttribute('class')};});
+        captureStyles=[_cv].concat(Array.prototype.slice.call(_cv.querySelectorAll('*'))).map(function(el){return {el:el,style:el.getAttribute('style'),cls:el.getAttribute('class'),selected:el.getAttribute('data-bn-selected')};});
         document.querySelectorAll('.bn-content-warning-tip').forEach(function(el){if(!_cv.contains(el))captureStyles.push({el:el,style:el.getAttribute('style'),cls:el.getAttribute('class')});});
         /* 外框線（outline）在版位裡只用在編輯提示：選取／拖曳中的商品、LOGO、人物、代言人框，
            代言人小字的虛線框、文字編輯框、超字紅框、拖放區提示。截圖時一律拿掉，截完由 captureStyles 還原。 */
         [_cv].concat(Array.prototype.slice.call(_cv.querySelectorAll('*'))).forEach(function(el){
+          /* 選取樣式有 !important；截圖時連屬性一併暫時移除，避免渲染器重新套上虛線框。 */
+          el.removeAttribute('data-bn-selected');
           try{el.style.setProperty('outline','none','important');}catch(_){}
         });
         try{
@@ -4218,6 +4285,7 @@
     var photo = zone.querySelector('.bn-endorser-box[data-slot="_bnEndorserPhoto"]');
     var sign = zone.querySelector('.bn-endorser-box[data-slot="_bnEndorserSign"]');
     var note = zone.querySelector('.bn-endorser-note');
+    var note2 = zone.querySelector('.bn-endorser-note2');
     var photoZ = refZ;
     if(photo){
       photoZ = photo.dataset.aboveMain === '1' ? refZ + 6 : Math.max(1, refZ - 4);
@@ -4232,6 +4300,7 @@
     if(photo2) photo2.style.zIndex = String(photo2.dataset.aboveMain === '0' ? Math.max(1, refZ - 4) : topZ + 1);
     var sign2 = zone.querySelector('.bn-endorser-box[data-slot="_bnEndorserSign2"]');
     if(sign2) sign2.style.zIndex = String(topZ + 2);
+    if(note2) note2.style.zIndex = String(topZ + 3);
   }
 
   /* 部分版位（目前是 SearchICON_PRODUCT，依檔名判斷，見 _bnSingleProductOnlyTemplate）
@@ -4271,6 +4340,7 @@
   var ENDORSER_NOTE_FONT_PX = 24;
   var ENDORSER_NOTE_REF_WIDTH = _bnDdcardTemplate ? 600 : 1200;
   var _bnEndorserNoteState = {text:'', color:''};
+  var _bnEndorserNote2State = {text:'', color:''};
   var _bnBgSampleState = null; /* 最後一次 bn-bg 的參數，代言人小字取樣背景亮度用 */
 
   function getEndorserBox(slot){
@@ -4573,6 +4643,7 @@
     var rotBadge = box.querySelector('[data-rotate-badge]');
     function afterChange(){
       syncCharGradientOverlay(box);
+      if(!isEndorserPrimarySlotName(box.dataset.slot)) arrangeEndorserNote2();
     }
     function finishDrag(){
       if(drag && drag.changed){
@@ -4994,6 +5065,7 @@
   /* 依基準擺好代言人照、簽名檔、小字；自動配合的版位再做不出框／避開文字區。 */
   function arrangeEndorser(){
     if(!_bnEndorserTemplate) return;
+    arrangeEndorserNote2();
     var zone = getProductZone(); if(!zone) return;
     var photo = getEndorserBox('_bnEndorserPhoto');
     var sign = getEndorserBox('_bnEndorserSign');
@@ -5177,6 +5249,116 @@
     applyCharacterZ();
   }
 
+  /* 第二位代言人有自己的小字、位置與字色；舊暫存仍只含第一組。 */
+  function getEndorserNote2El(create){
+    var zone = getProductZone(); if(!zone) return null;
+    var el = zone.querySelector('.bn-endorser-note2');
+    if(!el && create){
+      el = document.createElement('div');
+      el.className = 'bn-endorser-note2';
+      el.style.cssText = 'position:absolute;left:0;top:0;white-space:pre;cursor:move;'
+        + 'font-family:"ShopeeNotoSans (content)";font-weight:300;line-height:1.15;text-align:left;'
+        + 'letter-spacing:0;color:' + ENDORSER_NOTE_DARK + ';user-select:none;-webkit-user-select:none;'
+        + 'touch-action:none;outline:1px dashed transparent;outline-offset:2px;';
+      el.title = '代言人小字 2：拖曳移動';
+      zone.appendChild(el);
+      setupEndorserNote2Drag(el);
+    }
+    return el;
+  }
+  function markEndorserNote2Manual(el){
+    var zone = getProductZone(); if(!zone || !el) return;
+    var area = getProductSyncArea(zone), em = endorserNoteBaseFontSize();
+    var layout = el._bnLayout || (el._bnLayout = {});
+    var l = parseFloat(el.style.left) || 0, t = parseFloat(el.style.top) || 0;
+    layout.manual = true;
+    layout.leftPct = (l - area.left) / area.width;
+    layout.topPct = (t - area.top) / area.height;
+    layout.syncAreaMode = area.mode;
+    var photo = getEndorserBox('_bnEndorserPhoto2'), sign = getEndorserBox('_bnEndorserSign2');
+    layout.noteRel = endorserNoteRelFromRect(
+      {left:l, top:t, width:el.offsetWidth || 0, height:el.offsetHeight || 0},
+      sign ? endorserBoxRect(sign) : null, photo ? endorserBoxRect(photo) : null, em);
+  }
+  function postEndorserNote2Layout(el, snapshotOnly){
+    if(!el || !el._bnLayout) return;
+    var layout = JSON.parse(JSON.stringify(el._bnLayout));
+    layout.src = el._bnLayoutSrc || getCurrentBnId();
+    try{ window.parent.postMessage({type:'bn-endorser-note-layout-update', noteIndex:2,
+      bnid:getCurrentBnId(), layout:layout, snapshotOnly:!!snapshotOnly}, '*'); }catch(_){}
+  }
+  function setupEndorserNote2Drag(el){
+    var drag = null;
+    el.addEventListener('pointerdown', function(e){
+      if(e.button !== undefined && e.button !== 0) return;
+      e.stopPropagation(); e.preventDefault();
+      drag = {sx:e.clientX, sy:e.clientY, l:parseFloat(el.style.left)||0, t:parseFloat(el.style.top)||0, changed:false};
+      el.setPointerCapture(e.pointerId);
+      el.style.outlineColor = ENDORSER_COLOR;
+    });
+    el.addEventListener('pointermove', function(e){
+      if(!drag) return;
+      var dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+      if(!dx && !dy) return;
+      drag.changed = true;
+      el.style.left = (drag.l + dx) + 'px';
+      el.style.top = (drag.t + dy) + 'px';
+    });
+    function end(){
+      if(!drag) return;
+      var changed = drag.changed; drag = null;
+      el.style.outlineColor = 'transparent';
+      if(changed){ el._bnLayoutSrc = getCurrentBnId(); markEndorserNote2Manual(el); postEndorserNote2Layout(el, false); refreshEndorserNoteColor(); }
+    }
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('lostpointercapture', end);
+  }
+  function arrangeEndorserNote2(){
+    var zone = getProductZone(), el = getEndorserNote2El(false);
+    if(!zone || !el) return;
+    var text = _bnEndorserNote2State.text || '';
+    var photo = getEndorserBox('_bnEndorserPhoto2');
+    el.textContent = text;
+    el.style.display = text && photo && photo.style.display !== 'none' ? '' : 'none';
+    if(el.style.display === 'none') return;
+    var sign = getEndorserBox('_bnEndorserSign2');
+    var em = endorserNoteBaseFontSize();
+    el.style.fontSize = em + 'px';
+    var nm = {w:el.offsetWidth || 0, h:el.offsetHeight || 0};
+    var P = endorserBoxRect(photo), S = sign ? endorserBoxRect(sign) : null;
+    var rect = endorserNoteRectFromLayout(el._bnLayout, nm, S, P, em, zone);
+    if(!rect){
+      rect = endorserDefaultNoteRect(nm, S, P, zone);
+      if(!S && rect.left < 0) rect.left = P.left + P.width + em * ENDORSER_DEFAULT_GAP_X;
+      el._bnLayoutSrc = 'default';
+      el.style.left = rect.left + 'px'; el.style.top = rect.top + 'px';
+      markEndorserNote2Manual(el);
+      postEndorserNote2Layout(el, true);
+    } else {
+      el.style.left = rect.left + 'px'; el.style.top = rect.top + 'px';
+    }
+    refreshEndorserNoteColor();
+  }
+  function applyEndorserNote2Message(data){
+    _bnEndorserNote2State.text = String(data.text == null ? '' : data.text).replace(/\r\n?/g, '\n');
+    _bnEndorserNote2State.color = /^#[0-9a-f]{6}$/i.test(String(data.color || '')) ? String(data.color) : '';
+    var el = getEndorserNote2El(!!_bnEndorserNote2State.text);
+    if(!el) return;
+    var zone = getProductZone();
+    if(data.layoutById && typeof data.layoutById === 'object'){
+      var lay = data.layoutById[getCurrentBnId()];
+      el._bnLayout = lay ? JSON.parse(JSON.stringify(lay)) : null;
+      if(lay) el._bnLayoutSrc = endorserSrcInfo(lay).src;
+    }
+    if(zone && _bnEndorserNote2State.text){
+      zone.style.overflow = 'visible';
+      if(!zone.style.position) zone.style.position = 'relative';
+    }
+    arrangeEndorserNote2();
+    applyCharacterZ();
+  }
+
   /* 代言人小字自動黑白字（MSBN 規則）：沒有手動選色時，取小字底下實際看到的顏色——
      背景色 → 背景圖 → 代言人照（透明處透出底下），平均亮度 < 0.48 用白字，否則 #111827。 */
   function endorserParseColorLuma(value){
@@ -5275,7 +5457,7 @@
       var bgSample = bgRect ? endorserSampleImage(bgImg, bgRect, rect) : null;
       if(bgSample) luma = bgSample.luma * Math.min(1, bgSample.alpha) + luma * (1 - Math.min(1, bgSample.alpha));
     }
-    var photo = getEndorserBox('_bnEndorserPhoto');
+    var photo = getEndorserBox(el.classList.contains('bn-endorser-note2') ? '_bnEndorserPhoto2' : '_bnEndorserPhoto');
     var pimg = photo && photo.style.display !== 'none' ? photo.querySelector('img') : null;
     if(pimg && pimg.naturalWidth){
       var pr = pimg.getBoundingClientRect();
@@ -5287,16 +5469,22 @@
     return luma;
   }
   function refreshEndorserNoteColor(){
-    var el = getEndorserNoteEl(false); if(!el || el.style.display === 'none') return;
-    if(_bnEndorserNoteState.color){
-      el.style.color = _bnEndorserNoteState.color;
-      el.removeAttribute('data-auto-text-color');
-      return;
-    }
-    var luma = endorserNoteBackdropLuma(el);
-    var color = luma != null && luma < 0.48 ? ENDORSER_NOTE_LIGHT : ENDORSER_NOTE_DARK;
-    el.style.color = color;
-    el.setAttribute('data-auto-text-color', color);
+    [
+      {el:getEndorserNoteEl(false), state:_bnEndorserNoteState},
+      {el:getEndorserNote2El(false), state:_bnEndorserNote2State}
+    ].forEach(function(item){
+      var el = item.el;
+      if(!el || el.style.display === 'none') return;
+      if(item.state.color){
+        el.style.color = item.state.color;
+        el.removeAttribute('data-auto-text-color');
+        return;
+      }
+      var luma = endorserNoteBackdropLuma(el);
+      var color = luma != null && luma < 0.48 ? ENDORSER_NOTE_LIGHT : ENDORSER_NOTE_DARK;
+      el.style.color = color;
+      el.setAttribute('data-auto-text-color', color);
+    });
   }
   var _bnEndorserNoteColorTimer = null;
   function refreshEndorserNoteColorSoon(){

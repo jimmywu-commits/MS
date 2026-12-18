@@ -105,7 +105,7 @@
     var merged = clone(full);
     merged.ts = light.ts || merged.ts;
     ['portableVersion','layoutManifest','texts','textMeta','colors','inputMeta','toolbar','layouts','bgCheckers',
-      'checked','checkedByFile','logoLayouts','logoLayoutsByFile','productLayoutLocks','endorserNote'].forEach(function(k){
+      'checked','checkedByFile','logoLayouts','logoLayoutsByFile','productLayoutLocks','endorserNote','endorserNote2'].forEach(function(k){
       if(light[k] !== undefined) merged[k] = clone(light[k]);
     });
 
@@ -855,6 +855,7 @@
       endorserSign: addPortableLayouts(global._bnEndorserSign || null, layoutIndex),
       endorserSign2: addPortableLayouts(global._bnEndorserSign2 || null, layoutIndex),
       endorserNote: addPortableLayouts(global._bnEndorserNote || {text:'', color:'', layouts:{}}, layoutIndex),
+      endorserNote2: addPortableLayouts(global._bnEndorserNote2 || {text:'', color:'', layouts:{}}, layoutIndex),
       products:(global._bnProducts||[]).map(function(p){
         return addPortableLayouts({id:p.id,src:p.src,baseSrc:p.baseSrc,ratio:p.ratio,name:p.name,
           sizeScale:p.sizeScale||1,position:p.position||0,zOrder:p.zOrder||0,
@@ -1032,7 +1033,7 @@
       if(typeof global._bnRenderCharacter==='function') global._bnRenderCharacter();
       if(typeof global._bnBroadcastCharacter==='function') global._bnBroadcastCharacter();
     }
-    if('endorserPhoto' in state || 'endorserPhoto2' in state || 'endorserSign' in state || 'endorserSign2' in state || 'endorserNote' in state){
+    if('endorserPhoto' in state || 'endorserPhoto2' in state || 'endorserSign' in state || 'endorserSign2' in state || 'endorserNote' in state || 'endorserNote2' in state){
       /* null 代表存檔時沒有這張圖，允許還原成「移除」；輕量版的佔位符不能蓋掉真正的圖。 */
       var endorserGlobalKeys = {endorserPhoto:'_bnEndorserPhoto', endorserPhoto2:'_bnEndorserPhoto2', endorserSign:'_bnEndorserSign', endorserSign2:'_bnEndorserSign2'};
       Object.keys(endorserGlobalKeys).forEach(function(key){
@@ -1054,6 +1055,17 @@
           /* LPBN 自己調過代言人時記下當時的代言人照 id：之後改 HBN 不再蓋掉 LPBN 那組 */
           lpbnOwnPhotoId: restoredNote.lpbnOwnPhotoId != null ? String(restoredNote.lpbnOwnPhotoId) : ''
         };
+      }
+      if(state.endorserNote2 && typeof state.endorserNote2 === 'object'){
+        var restoredNote2 = restorePortableLayouts(state.endorserNote2, layoutIndex, state.layoutManifest) || {};
+        delete restoredNote2.layoutsByFile;
+        global._bnEndorserNote2 = {
+          text: typeof restoredNote2.text === 'string' ? restoredNote2.text : '',
+          color: typeof restoredNote2.color === 'string' ? restoredNote2.color : '',
+          layouts: restoredNote2.layouts && typeof restoredNote2.layouts === 'object' ? restoredNote2.layouts : {}
+        };
+      } else {
+        global._bnEndorserNote2 = {text:'', color:'', layouts:{}};
       }
       if(typeof global._bnRenderEndorser==='function') global._bnRenderEndorser();
       if(typeof global._bnBroadcastEndorser==='function') global._bnBroadcastEndorser();
