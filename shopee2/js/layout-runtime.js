@@ -1362,13 +1362,23 @@
   function _bnPersistSingleLogoTemplateLayout(el){
     if(!_bnSingleLogoTemplate) return;
     try{
+      var layout = {
+        left: parseFloat(el.style.left) || 0, top: parseFloat(el.style.top) || 0,
+        width: parseFloat(el.style.width) || 0, height: parseFloat(el.style.height) || 0
+      };
+      if(el.classList && el.classList.contains('bn-logo-slot')){
+        var logo = el.querySelector('img.bn-logo-img'), zone = _bnLogoZoneEl();
+        if(logo && zone){
+          var zr = zone.getBoundingClientRect(), ir = logo.getBoundingClientRect();
+          var scale = _bnLogoZoneScale(zone);
+          layout = {left:(ir.left - zr.left) / scale, top:(ir.top - zr.top) / scale,
+            width:ir.width / scale, height:ir.height / scale};
+        }
+      }
       window.parent.postMessage({
         type: (_bnCampaignCardTemplate && _bnCampaignCardLogoAsset) ? 'bn-campaign-card-logo-layout-update' : 'bn-searchicon-logo-layout-update',
         bnid: getCurrentBnId(),
-        layout:{
-          left: parseFloat(el.style.left) || 0, top: parseFloat(el.style.top) || 0,
-          width: parseFloat(el.style.width) || 0, height: parseFloat(el.style.height) || 0
-        }
+        layout:layout
       }, '*');
     }catch(_){}
   }
@@ -1666,7 +1676,8 @@
          但檔名沒有「方」字、卻含有 "sba" 會被上面的 _leftAlignNames 判成橫式並排，
          導致多張 LOGO 被硬塞進 80px 寬裡、縮到看不清楚。這裡額外用檔名歸類，讓
          SBA_PC 和「方」系列走同一條單張置中 fit 邏輯。 */
-      var isSquareLogoLayout = (fn.indexOf('方') !== -1) || /^sba_pc(\.|$)/i.test(fnLow);
+      var isCompactSquareLogoLayout = /^(?:sba_pc|ar_logo|search_image1logo)(\.|$)/i.test(fnLow);
+      var isSquareLogoLayout = (fn.indexOf('方') !== -1) || isCompactSquareLogoLayout;
 
       var logos = [];
       if (e.data.type === 'bn-logos') logos = e.data.logos || [];
@@ -1812,7 +1823,7 @@
           if(bnLogoRoundCss(lg)) img.style.borderRadius = '10px';
           img.onload = relayout;
           img.onerror = relayout;
-          if(logosToPlace.length > 1 || !_bnSingleLogoTemplate){
+          if(logosToPlace.length > 1 || !_bnSingleLogoTemplate || /^ar_logo(\.|$)/i.test(fnLow)){
             var slot = document.createElement('div');
             slot.className = 'bn-logo-slot';
             slot.style.cssText = 'position:absolute;overflow:hidden;pointer-events:none;';
@@ -1839,9 +1850,9 @@
         zone.style.gap = '';
         zone.style.transformOrigin = '';
         var sqLg = logos[0];
-        if(/^sba_pc(\.|$)/i.test(fnLow) && !sqLg.plate && !sqLg.round &&
+        if(isCompactSquareLogoLayout && !sqLg.plate && !sqLg.round &&
            (sqLg.bgType === 'solid' || sqLg.bgType === 'white') && /^#[0-9a-f]{6}$/i.test(sqLg.bgColor || '')){
-          /* 只有未包圓邊、且原圖確實有底色時才延伸填滿 PC 方形區。
+          /* 只有未包圓邊、且原圖確實有底色時才延伸填滿固定方形區。
              已包邊的 LOGO 保留畫布背景，不再多一層方形底色。 */
           zone.style.background = sqLg.bgColor;
         }
@@ -1933,6 +1944,15 @@
         var _logoImgNow = zone.querySelector('img.bn-logo-img');
         if(savedLogoLayout && _logoImgNow && savedLogoLayout.width > 0
            && isFinite(savedLogoLayout.left) && isFinite(savedLogoLayout.top)){
+          var _savedLeft = savedLogoLayout.left, _savedTop = savedLogoLayout.top;
+          var _logoSlotNow = _logoImgNow.closest('.bn-logo-slot');
+          if(_logoSlotNow){
+            _logoSlotNow.dataset.manualLayout = '1';
+            var _zoneRectNow = zone.getBoundingClientRect(), _slotRectNow = _logoSlotNow.getBoundingClientRect();
+            var _zoneScaleNow = _bnLogoZoneScale(zone);
+            _savedLeft -= (_slotRectNow.left - _zoneRectNow.left) / _zoneScaleNow;
+            _savedTop -= (_slotRectNow.top - _zoneRectNow.top) / _zoneScaleNow;
+          }
           _logoImgNow.dataset.manualLayout = '1';
           _logoImgNow.dataset.ratio = savedLogoLayout.height > 0 ? savedLogoLayout.width / savedLogoLayout.height : 1;
           _logoImgNow.style.position = 'absolute';
@@ -1941,8 +1961,8 @@
           _logoImgNow.style.height = 'auto';
           _logoImgNow.style.maxWidth = 'none';
           _logoImgNow.style.maxHeight = 'none';
-          _logoImgNow.style.left = savedLogoLayout.left + 'px';
-          _logoImgNow.style.top = savedLogoLayout.top + 'px';
+          _logoImgNow.style.left = _savedLeft + 'px';
+          _logoImgNow.style.top = _savedTop + 'px';
         }
       }
     }
