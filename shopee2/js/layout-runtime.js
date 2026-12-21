@@ -25,6 +25,7 @@
   function bnCampaignCardLogoMaxW(zoneW){ return Math.max(1, Math.round((zoneW || 182) * 200 / 320)); }
   var _bnSingleProductOnlyTemplate = /searchicon_product|campaign_card/i.test(fname || '');
   var _bnSingleLogoTemplate = /^(ar_logo|首頁logo牆|campaign_card)$/i.test(fname || '');
+  var _bnArLogoTemplate = /^ar_logo$/i.test(fname || '');
   var _bnHomepageLogoWallTemplate = /^首頁logo牆$/i.test(fname || '');
   /* 2026-11-30（反饋V5）：LOGO「加圓邊和底色」：一般版位顯示加好圓形／膠囊底色的圖（plateSrc）；
      首頁LOGO牆／Campaign_Card 本來就有膠囊外框，只填膠囊底色、LOGO 用原圖。舊的 round（10px 圓角）只在沒開新功能時沿用。 */
@@ -1256,6 +1257,38 @@
     logo.style.width = rect.width + 'px';
     logo.style.height = rect.height + 'px';
   }
+  /* 編輯器只保存原圖與變形參數；排版時取「內容邊界 ∩ 編輯框可見區」。 */
+  function _bnLogoVisibleRect(lg, img){
+    var nw = img.naturalWidth, nh = img.naturalHeight;
+    if(!(nw > 0 && nh > 0)) return null;
+    var pos = lg.editorPosition || {};
+    var frameW = Number(pos.frameRatio);
+    if(!(frameW > 0) || !isFinite(frameW)) frameW = lg.shape === 'horizontal' ? 2 : 1;
+    var fitW = Math.min(frameW, nw / nh);
+    var fitH = fitW * nh / nw;
+    var zoom = Number(pos.zoom);
+    if(!(zoom > 0) || !isFinite(zoom)) zoom = 1;
+    var imageW = fitW * zoom, imageH = fitH * zoom;
+    var offsetX = isFinite(pos.offsetX) ? Number(pos.offsetX) : 0;
+    var offsetY = isFinite(pos.offsetY) ? Number(pos.offsetY) : 0;
+    var imageX = (frameW - imageW) / 2 + offsetX * fitW;
+    var imageY = (1 - imageH) / 2 + offsetY * fitH;
+    var left = Math.max(0, imageX), top = Math.max(0, imageY);
+    var right = Math.min(frameW, imageX + imageW);
+    var bottom = Math.min(1, imageY + imageH);
+    if(right <= left || bottom <= top) return null;
+    return {left:left, top:top, width:right-left, height:bottom-top,
+      imageX:imageX, imageY:imageY, imageW:imageW, imageH:imageH, manualScale:Math.min(1,zoom)};
+  }
+  function _bnFitVisibleLogoSlot(slot, img, visible, width){
+    var scale = width / visible.width;
+    slot.style.width = width + 'px';
+    slot.style.height = visible.height * scale + 'px';
+    img.style.width = visible.imageW * scale + 'px';
+    img.style.height = visible.imageH * scale + 'px';
+    img.style.left = (visible.imageX - visible.left) * scale + 'px';
+    img.style.top = (visible.imageY - visible.top) * scale + 'px';
+  }
   function _bnLogoEditorRect(left, top, width, height, position){
     var zoom = position && Number(position.zoom);
     if(!(zoom > 0) || !isFinite(zoom)) zoom = 1;
@@ -1316,6 +1349,71 @@
     zone.appendChild(wrap);
     img.src = lg.src;
     return wrap;
+  }
+  function _bnSetArLogoRect(img, rect){
+    img.dataset.manualLayout = '1';
+    img.style.left = rect.left + 'px';
+    img.style.top = rect.top + 'px';
+    img.style.width = rect.width + 'px';
+    img.style.height = rect.height + 'px';
+  }
+  /* AR_LOGO 是整張 100×100 圖，不沿用其他方 Logo 的安全留白／contain。
+     只在首次放圖時等比例 cover；手動滾輪大小仍交給既有 Logo 暫存橋接。 */
+  function _bnRenderArLogo(zone, logo, savedLayout){
+    var src = bnLogoShownSrc(logo);
+    var remembered = zone._bnArLogoSrc === src ? zone._bnArLogoLayout : null;
+    var restored = savedLayout || remembered;
+    zone._bnArLogoSrc = src;
+    zone._bnArLogoLayout = restored || null;
+    zone.style.display = 'block';
+    zone.style.background = 'transparent';
+    zone.style.opacity = '1';
+    zone.style.overflow = 'hidden';
+    zone.style.pointerEvents = 'auto';
+    zone.title = '滑鼠滾輪可放大／縮小 Logo';
+    var img = new Image();
+    img.className = 'bn-logo-img';
+    img.draggable = false;
+    img.style.cssText = 'position:absolute;display:block;max-width:none;max-height:none;pointer-events:none;';
+    img.onload = function(){
+      if(img.parentNode !== zone || !img.naturalWidth || !img.naturalHeight) return;
+      var zw = zone.clientWidth, zh = zone.clientHeight;
+      if(!(zw > 0 && zh > 0)) return;
+      var scale = Math.max(zw / img.naturalWidth, zh / img.naturalHeight);
+      var w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+      var rect = {left:(zw-w)/2, top:(zh-h)/2, width:w, height:h};
+      /* AR 顯示完整圖片（含原圖底色），不用 contentBox 去掉品牌圖四周。
+         使用者在 Logo 編輯視窗做的縮放／位移仍需保留。 */
+      if(!logo.plate) rect = _bnLogoEditorRect(rect.left, rect.top, rect.width, rect.height, logo.editorPosition);
+      if(restored && restored.width > 0 && isFinite(restored.width) &&
+         isFinite(restored.left) && isFinite(restored.top)){
+        rect = {left:Number(restored.left), top:Number(restored.top),
+          width:Number(restored.width), height:Number(restored.width)*img.naturalHeight/img.naturalWidth};
+      }
+      _bnSetArLogoRect(img, rect);
+    };
+    zone.appendChild(img);
+    img.src = src;
+    if(zone._bnArLogoWheelBound) return;
+    zone._bnArLogoWheelBound = true;
+    zone.addEventListener('wheel', function(event){
+      var current = zone.querySelector('img.bn-logo-img');
+      if(!current || !current.naturalWidth || !current.naturalHeight || !event.deltaY) return;
+      var w = parseFloat(current.style.width), h = parseFloat(current.style.height);
+      if(!(w > 0 && h > 0)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      var cx = (parseFloat(current.style.left) || 0) + w/2;
+      var cy = (parseFloat(current.style.top) || 0) + h/2;
+      var minW = Math.max(8, 8*w/h);
+      var maxW = Math.max(zone.clientWidth, zone.clientHeight*w/h)*10;
+      var nextW = Math.max(minW, Math.min(maxW, w*(event.deltaY < 0 ? 1.1 : 1/1.1)));
+      var nextH = nextW*h/w;
+      var rect = {left:cx-nextW/2, top:cy-nextH/2, width:nextW, height:nextH};
+      _bnSetArLogoRect(current, rect);
+      zone._bnArLogoLayout = rect;
+      _bnPersistSingleLogoTemplateLayout(current);
+    }, {passive:false});
   }
   /* 其他版位同步過來時套用：依百分比（相對於這個版位自己的 logo 範圍）換算
      回 px。有固定外框的話，LOGO 本身是相對外框定位，要先把算出來的
@@ -1622,20 +1720,56 @@
         var _zoneNames = _is3
           ? ['logo範圍_左','logo範圍_中','logo範圍_右']
           : ['logo範圍_左','logo範圍_右'];
-        function _siPlaceLogo(zn, lg){
-          if(!zn||!lg) return;
-          Array.from(zn.querySelectorAll('img.bn-logo-img')).forEach(function(i){i.remove();});
-          zn.style.background = 'transparent'; zn.style.opacity = '1'; zn.style.overflow = 'hidden';
-          zn.style.display = 'flex'; zn.style.alignItems = 'center'; zn.style.justifyContent = 'center';
-          var img = new Image(); img.className = 'bn-logo-img';
-          img.style.cssText = 'max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;pointer-events:none;display:block;'+bnLogoRoundCss(lg);
-          img.src = bnLogoShownSrc(lg);
-          zn.appendChild(img);
+        var _siPlaced = [];
+        function _siRelayoutLogos(){
+          var scale = 1;
+          var sizes = _siPlaced.map(function(entry){
+            var item = entry.item;
+            var box = entry.wrap && item._bnPlateBox;
+            var visible = !entry.wrap && _bnLogoVisibleRect(entry.logo, item.firstElementChild);
+            var ratio = box ? box.cw / box.ch : (visible ? visible.width / visible.height : 0);
+            if(!(ratio > 0)) return null;
+            var h = entry.zone.clientHeight, w = h * ratio;
+            scale = Math.min(scale, entry.zone.clientWidth / w);
+            return {width:w, height:h, visible:visible};
+          });
+          scale = Math.min(1, Math.max(0, scale));
+          _siPlaced.forEach(function(entry, i){
+            var size = sizes[i];
+            if(!size) return;
+            if(entry.wrap) _bnFitPlatedLogo(entry.item, size.width * scale,
+              size.height * scale, entry.logo.editorPosition);
+            else _bnFitVisibleLogoSlot(entry.item, entry.item.firstElementChild,
+              size.visible, size.width * scale * size.visible.manualScale);
+          });
         }
         _zoneNames.forEach(function(cls, i){
           var zn = document.querySelector('.'+cls);
-          if(logos2[i]) _siPlaceLogo(zn, logos2[i]);
+          if(!zn) return;
+          Array.from(zn.querySelectorAll('.bn-logo-slot,.bn-logo-plate-wrap,img.bn-logo-img'))
+            .forEach(function(item){item.remove();});
+          zn.style.background = 'transparent'; zn.style.opacity = '1'; zn.style.overflow = 'hidden';
+          zn.style.display = 'flex'; zn.style.alignItems = 'center'; zn.style.justifyContent = 'center';
+          var lg = logos2[i];
+          if(!lg) return;
+          if(_bnLogoPlateActive(lg)){
+            var wrap = _bnBuildPlatedLogoWrap(lg, zn, _siRelayoutLogos);
+            _siPlaced.push({zone:zn, logo:lg, item:wrap, wrap:true});
+          }else{
+            var slot = document.createElement('div');
+            slot.className = 'bn-logo-slot';
+            slot.style.cssText = 'position:relative;overflow:hidden;flex-shrink:0;pointer-events:none;';
+            if(bnLogoRoundCss(lg)) slot.style.borderRadius = '10px';
+            var img = new Image(); img.className = 'bn-logo-img';
+            img.style.cssText = 'position:absolute;display:block;pointer-events:none;';
+            img.onload = _siRelayoutLogos;
+            slot.appendChild(img);
+            zn.appendChild(slot);
+            _siPlaced.push({zone:zn, logo:lg, item:slot, wrap:false});
+            img.src = bnLogoShownSrc(lg);
+          }
         });
+        _siRelayoutLogos();
         return;
       }
       ['logo範圍','LOGO範圍'].forEach(function(n){ if(!zone){ var z=document.querySelector('.'+n); if(z) zone=z; } });
@@ -1700,6 +1834,7 @@
       }
 
       if (!logos.length) {
+        if(_bnArLogoTemplate){ zone._bnArLogoSrc = ''; zone._bnArLogoLayout = null; }
         zone.style.opacity='';
         zone.style.background = (_bnCampaignCardTemplate || _bnSearchIconLogoTemplate) ? '#fff' : '';
         if(_bnCampaignCardTemplate || _bnSearchIconLogoTemplate) zone.style.setProperty('background','#fff','important');
@@ -1710,6 +1845,7 @@
       if (isIGSquare || isSquareLogoLayout) logos = logos.slice(0, 1);
       /* AR_LOGO / 首頁LOGO牆：固定只顯示第一個 LOGO */
       if (_bnSingleLogoTemplate) logos = logos.slice(0, 1);
+      if(_bnArLogoTemplate){ _bnRenderArLogo(zone, logos[0], savedLogoLayout); return; }
       /* ddcard橫：isMultiCenter → 多張，不限制；ddcard方（isIGSquare）→ 單張 */
 
       /* 首頁 LOGO 牆與 Campaign Card 保留圓角膠囊；Campaign Card 依 LOGO 底色填滿，透明或白底仍為白色。 */
@@ -1728,8 +1864,8 @@
         var zoneW = parseFloat(window.getComputedStyle(zone).width) || 490;
         var zoneH = parseFloat(window.getComputedStyle(zone).height) || 50;
         var logoFitH = zoneH;
-        var logoMaxW = _bnCampaignCardTemplate ? bnCampaignCardLogoMaxW(zoneW) : 200;
-        var maxTotal = Math.min(490, zoneW);
+        var logoMaxW = zoneW;
+        var maxTotal = zoneW;
         var imgs = [];
         /* 不要把 CSS 的 position:absolute 覆蓋成 relative。
            ddcard 橫 logo 的 .logo範圍 原本靠 CSS absolute 定位；
@@ -1744,6 +1880,7 @@
         zone.style.gap = '';
         zone.style.transformOrigin = '';
         function relayout(){
+          var visibleRects = [];
           var widths = imgs.map(function(item, i){
             var isWrap = item.classList && item.classList.contains('bn-logo-plate-wrap');
             var box = isWrap && item._bnPlateBox;
@@ -1751,17 +1888,29 @@
             var source = isSlot ? item.firstElementChild : item;
             var nw = box ? box.cw : source.naturalWidth;
             var nh = box ? box.ch : source.naturalHeight;
+            if(isSlot){
+              var visible = _bnLogoVisibleRect(logosToPlace[i], source);
+              if(visible){
+                visibleRects[i] = visible;
+                return logoFitH * visible.width / visible.height;
+              }
+            }
             /* 多張未加底色的 LOGO，以編輯視窗的方／橫裁切框計算寬度，
                不能用原圖比例，否則框寬與預覽不同。 */
             var editorFrameRatio = logosToPlace[i].editorPosition && Number(logosToPlace[i].editorPosition.frameRatio);
             var ratio = isSlot ? (editorFrameRatio > 0 && isFinite(editorFrameRatio) ? editorFrameRatio :
               (logosToPlace[i].shape === 'horizontal' ? 2 : 1)) : (nw && nh ? nw / nh : 1);
-            return Math.min(logoMaxW, Math.max(1, Math.round(logoFitH * ratio)));
+            return Math.max(1, logoFitH * ratio);
           });
           var total = widths.reduce(function(a,b){ return a + b; }, 0) + gap * Math.max(0, widths.length - 1);
           var scale = total > maxTotal ? (maxTotal - gap * Math.max(0, widths.length - 1)) / Math.max(1, widths.reduce(function(a,b){ return a + b; }, 0)) : 1;
           if(scale < 0) scale = maxTotal / Math.max(1, total);
-          widths = widths.map(function(w){ return Math.max(1, Math.floor(w * Math.min(1, scale))); });
+          /* 先算預設排版的共同縮放，再保留使用者手動縮小倍率，避免自動填滿把它抵消。 */
+          widths = widths.map(function(w, i){
+            var manualScale = visibleRects[i] ? visibleRects[i].manualScale : 1;
+            var fitted = w * Math.min(1, scale) * manualScale;
+            return Math.max(1, fitted);
+          });
           total = widths.reduce(function(a,b){ return a + b; }, 0) + gap * Math.max(0, widths.length - 1);
           var x = alignMode === 'center' ? Math.max(0, (zoneW - total) / 2) : 0;
           imgs.forEach(function(item, i){
@@ -1769,7 +1918,7 @@
             var isWrap = item.classList && item.classList.contains('bn-logo-plate-wrap');
             var isSlot = item.classList && item.classList.contains('bn-logo-slot');
             item.style.position = 'absolute';
-            item.style.left = Math.round(x) + 'px';
+            item.style.left = x + 'px';
             item.style.top = '50%';
             item.style.transform = 'translateY(-50%)';
             if(isWrap){
@@ -1778,6 +1927,13 @@
             } else if(isSlot){
               /* 區塊比例照編輯視窗，原圖在區塊內等比 contain 後再套用編輯縮放／位移。 */
               var slotImg = item.firstElementChild;
+              var visibleRect = visibleRects[i];
+              if(visibleRect){
+                _bnFitVisibleLogoSlot(item, slotImg, visibleRect, widths[i]);
+                item.style.display = 'block';
+                x += widths[i] + gap;
+                return;
+              }
               var naturalRatio = slotImg.naturalWidth && slotImg.naturalHeight ? slotImg.naturalWidth / slotImg.naturalHeight : 1;
               var frameRatio = logosToPlace[i].editorPosition && Number(logosToPlace[i].editorPosition.frameRatio);
               if(!(frameRatio > 0) || !isFinite(frameRatio)) frameRatio = logosToPlace[i].shape === 'horizontal' ? 2 : 1;
@@ -1893,10 +2049,10 @@
         zone.appendChild(sqImg);
         }
       } else if(isHBN){
-        /* 橫式左齊：單張最多 200px；多 LOGO 含 24px 間距總寬最多 490px，且不超過 logo 範圍，避免裁切。 */
+        /* 橫式左齊：先依編輯框高度呈現；多顆超出 logo 範圍時一起縮小。 */
         _fitHorizontalLogos(logos, 'left');
       } else if(isMultiCenter){
-        /* 橫式置中：單張最多 200px；多 LOGO 含 24px 間距總寬最多 490px，且不超過 logo 範圍，避免裁切。 */
+        /* 橫式置中：多顆維持 24px 間距，超出 logo 範圍時一起縮小。 */
         _fitHorizontalLogos(logos, 'center');
       } else if(isIGSquare){
         /* IG方：單張，依較大邊 contain 縮放，置中不裁切 */
@@ -1927,7 +2083,7 @@
         zone.appendChild(img0);
         }
       } else {
-        /* 其他橫式：單張最多 200px；多 LOGO 含 24px 間距總寬最多 490px，且不超過 logo 範圍，避免裁切。 */
+        /* 其他橫式沿用相同的編輯框高度與總寬規則。 */
         _fitHorizontalLogos(logos, 'center');
       }
 
@@ -4592,7 +4748,7 @@
         width:note.offsetWidth || 0, height:note.offsetHeight || 0};
       var lay = note._bnLayout || (note._bnLayout = {});
       lay.manual = true;
-      lay.noteRel = endorserNoteRelFromRect(N, S, P, g.em);
+      lay.noteRel = endorserNoteRelFromRect(N, null, P, g.em);
     }
   }
   /* 沒有存過位置時的預設擺法，記成這個版位的基準並標成自動配合 */
@@ -4614,7 +4770,7 @@
     if(note) note._bnLayoutSrc = own;
     endorserRefreshBases(zone);
   }
-  /* 代言人照移動／縮放後，簽名檔與小字留在原地，但相對照片的位置變了：重新回報。 */
+  /* 代言人照移動／縮放後，小字跟著照片，簽名檔仍可獨立定位；回報最新位置。 */
   function repostEndorserCompanions(options){
     var sign = getEndorserBox('_bnEndorserSign');
     if(sign) postCharacterLayout(sign, options);
@@ -4653,9 +4809,24 @@
     return box;
   }
 
-  /* 代言人照、簽名檔、小字各自獨立：拖哪個只動哪個，不會連帶拉動另外兩個。
-     簽名檔與小字的位置以「相對代言人照」記錄（photoRel），連動到其他版位時
-     照各版位自己的代言人照擺放，三者在每個版位都一樣靠近，不會因版位比例被拉開。 */
+  /* 第一組小字直接跟隨照片；拖小字仍能調整兩者的相對距離。
+     簽名檔維持獨立操作，不作為小字跟隨的基準。 */
+  function followPrimaryEndorserNote(){
+    var zone = getProductZone(), photo = getEndorserBox('_bnEndorserPhoto');
+    var note = getEndorserNoteEl(false);
+    if(!zone || !photo || !note || note.style.display === 'none' || !_bnEndorserNoteState.text) return;
+    var P = endorserBoxRect(photo), em = endorserNoteBaseFontSize();
+    var nm = {w:note.offsetWidth || 0, h:note.offsetHeight || 0};
+    var layout = note._bnLayout || (note._bnLayout = {});
+    if(!layout.noteRel || layout.noteRel.to !== 'photo'){
+      layout.manual = true;
+      layout.noteRel = endorserNoteRelFromRect(
+        {left:parseFloat(note.style.left) || 0, top:parseFloat(note.style.top) || 0, width:nm.w, height:nm.h},
+        null, P, em);
+    }
+    var rect = endorserNoteRectFromLayout(layout, nm, null, P, em, zone);
+    if(rect){ note.style.left = rect.left + 'px'; note.style.top = rect.top + 'px'; }
+  }
   function setupEndorserDrag(box, zone){
     var drag = null;
     var rot = null;
@@ -4663,6 +4834,7 @@
     var rotBadge = box.querySelector('[data-rotate-badge]');
     function afterChange(){
       syncCharGradientOverlay(box);
+      if(box.dataset.slot === '_bnEndorserPhoto') followPrimaryEndorserNote();
       if(!isEndorserPrimarySlotName(box.dataset.slot)) arrangeEndorserNote2();
     }
     function finishDrag(){
@@ -4670,8 +4842,7 @@
         if(isEndorserPrimarySlotName(box.dataset.slot)){
           endorserMarkManual();
           postCharacterLayout(box);
-          /* 代言人照動了、簽名檔與小字沒動：兩者相對照片的位置變了，重新回報，
-             連動的版位才會排成一樣的相對位置。簽名檔動了則重報小字。 */
+          /* 保存照片及跟隨後的小字位置，讓其他版位與暫存沿用相同關係。 */
           if(box.dataset.endorser === 'photo') repostEndorserCompanions();
           else repostEndorserNote();
         } else {
@@ -4687,6 +4858,7 @@
       if(e.target.dataset && e.target.dataset.corner) return;
       if(e.target.closest && e.target.closest('[data-rotate-handle]')) return;
       e.stopPropagation();
+      if(box.dataset.slot === '_bnEndorserPhoto') followPrimaryEndorserNote();
       drag = {type:'move', sx:e.clientX, sy:e.clientY, l:parseFloat(box.style.left)||0, t:parseFloat(box.style.top)||0};
       box.setPointerCapture(e.pointerId); box.style.outline = '2px solid '+ENDORSER_COLOR;
     });
@@ -4707,6 +4879,7 @@
     box.querySelectorAll('[data-corner]').forEach(function(h){
       h.addEventListener('pointerdown', function(e){
         e.stopPropagation(); e.preventDefault();
+        if(box.dataset.slot === '_bnEndorserPhoto') followPrimaryEndorserNote();
         var r = endorserBoxRect(box);
         drag = {type:'resize', corner:h.dataset.corner, sx:e.clientX, sy:e.clientY,
           l:r.left, t:r.top, w:r.width, h:r.height, ratio:parseFloat(box.dataset.ratio)||1};
@@ -4735,6 +4908,7 @@
 
     box.addEventListener('wheel', function(e){
       e.preventDefault();
+      if(box.dataset.slot === '_bnEndorserPhoto') followPrimaryEndorserNote();
       var r = endorserBoxRect(box);
       var sc = e.deltaY < 0 ? 1.08 : .93, ratio = parseFloat(box.dataset.ratio) || 1;
       var w = Math.max(20, r.width * sc), bh = w / ratio;
@@ -5144,13 +5318,20 @@
         note._bnLayout = note._bnLayout || {};
         note._bnLayoutSrc = 'default';
         if(zone.dataset.endorserAuto == null) zone.dataset.endorserAuto = '1';
-        var newNoteRel = endorserNoteRelFromRect(nr, S, P, em), oldNoteRel = note._bnLayout.noteRel;
+        var newNoteRel = endorserNoteRelFromRect(nr, null, P, em), oldNoteRel = note._bnLayout.noteRel;
         var relKey = function(r){ return r ? [r.to, r.side, r.x, r.y, r.dx, r.cy].map(function(v){ return typeof v === 'number' ? Math.round(v * 100) : v; }).join('|') : ''; };
         if(!note._bnLayout.manual || relKey(oldNoteRel) !== relKey(newNoteRel)) noteSnapshot = true;
         note._bnLayout.manual = true;
         note._bnLayout.noteRel = newNoteRel;
       } else {
-        nr = endorserNoteRectFromLayout(note._bnLayout, nm, S, P, em, zone);
+        if(P && note._bnLayout.noteRel && note._bnLayout.noteRel.to === 'sign'){
+          var previousNoteRect = endorserNoteRectFromLayout(note._bnLayout, nm, S, P, em, zone);
+          if(previousNoteRect){
+            note._bnLayout.noteRel = endorserNoteRelFromRect(previousNoteRect, null, P, em);
+            noteSnapshot = true;
+          }
+        }
+        nr = endorserNoteRectFromLayout(note._bnLayout, nm, null, P, em, zone);
         if(!nr){
           nr = endorserDefaultNoteRect(nm, S, P, zone);
           noteSnapshot = true;
@@ -5159,7 +5340,7 @@
         }
         if(noteSnapshot){
           note._bnLayout.manual = true;
-          note._bnLayout.noteRel = endorserNoteRelFromRect(nr, S, P, em);
+          note._bnLayout.noteRel = endorserNoteRelFromRect(nr, null, P, em);
         }
       }
       note.style.left = nr.left + 'px';
@@ -5206,7 +5387,7 @@
     } else {
       delete layout.photoRel;
     }
-    layout.noteRel = endorserNoteRelFromRect({left:l, top:t, width:el.offsetWidth || 0, height:el.offsetHeight || 0}, S, P, g.em);
+    layout.noteRel = endorserNoteRelFromRect({left:l, top:t, width:el.offsetWidth || 0, height:el.offsetHeight || 0}, null, P, g.em);
   }
   function postEndorserNoteLayout(el, options){
     try{
@@ -5295,10 +5476,10 @@
     layout.leftPct = (l - area.left) / area.width;
     layout.topPct = (t - area.top) / area.height;
     layout.syncAreaMode = area.mode;
-    var photo = getEndorserBox('_bnEndorserPhoto2'), sign = getEndorserBox('_bnEndorserSign2');
+    var photo = getEndorserBox('_bnEndorserPhoto2');
     layout.noteRel = endorserNoteRelFromRect(
       {left:l, top:t, width:el.offsetWidth || 0, height:el.offsetHeight || 0},
-      sign ? endorserBoxRect(sign) : null, photo ? endorserBoxRect(photo) : null, em);
+      null, photo ? endorserBoxRect(photo) : null, em);
   }
   function postEndorserNote2Layout(el, snapshotOnly){
     if(!el || !el._bnLayout) return;
@@ -5347,7 +5528,15 @@
     el.style.fontSize = em + 'px';
     var nm = {w:el.offsetWidth || 0, h:el.offsetHeight || 0};
     var P = endorserBoxRect(photo), S = sign ? endorserBoxRect(sign) : null;
-    var rect = endorserNoteRectFromLayout(el._bnLayout, nm, S, P, em, zone);
+    /* 舊暫存若相對簽名檔，先換成相對第二張照片；此後照片移動時小字會一起移動。 */
+    if(el._bnLayout && el._bnLayout.noteRel && el._bnLayout.noteRel.to === 'sign'){
+      var previous = endorserNoteRectFromLayout(el._bnLayout, nm, S, P, em, zone);
+      if(previous){
+        el._bnLayout.noteRel = endorserNoteRelFromRect(previous, null, P, em);
+        postEndorserNote2Layout(el, true);
+      }
+    }
+    var rect = endorserNoteRectFromLayout(el._bnLayout, nm, null, P, em, zone);
     if(!rect){
       rect = endorserDefaultNoteRect(nm, S, P, zone);
       if(!S && rect.left < 0) rect.left = P.left + P.width + em * ENDORSER_DEFAULT_GAP_X;

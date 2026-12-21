@@ -30989,7 +30989,7 @@ function bindMaintControls() {
 /* 2026-11-19：曝光資源（shopee2）已併進本專案的 shopee2/ 資料夾，本機與 GitLab Pages
    都讀同一份、同網域，不再連 GitHub。外掛仍從 MS/jbp/js 載入，不應從 shopee2 內尋找。 */
 var EXPOSURE_PLUGIN_BASE_LOCAL = new URL('jbp/js/', new URL('./', location.href)).href;
-var EXPOSURE_SRC = 'shopee2/index.html?host=boda&pluginBase=' + encodeURIComponent(EXPOSURE_PLUGIN_BASE_LOCAL) + '&v=20261216-endorser-upload';
+var EXPOSURE_SRC = 'shopee2/index.html?host=boda&pluginBase=' + encodeURIComponent(EXPOSURE_PLUGIN_BASE_LOCAL) + '&v=20261221-logo-color-notes';
 var exposureLoaded = false;
 var exposureChildLoading = false; /* iframe 內仍在載入字體／畫布時，父頁不可提早收起提示。 */
 var exposureChildLoadingFallbackTimer = 0;
@@ -31598,11 +31598,31 @@ var ACTIVITY_PAGE_RULES = {
 var ACTIVITY_PAGE_STEPS = ['import', 'color', 'bottom'];
 
 /* ══ 開始前鎖住左側步驟 ══════════════════════════════════
-   每次打開頁面，左側除了「首頁」都先鎖住（變灰、點了提示）。
+   尚未開始編輯時，左側除了「首頁」都先鎖住（變灰、點了提示）。
    只有按首頁的「開始編輯」才解鎖；「開始編輯」要等準備好才能按（見 uploadCanStart）：
    選好等級，而且有活動頁的等級要先匯入工單；或是上傳了暫存檔。
-   不存進瀏覽器：重新整理就重新鎖住，跟首頁等級顯示「未選擇」一致。 */
-var workflowUnlocked = false;
+   已開始編輯後，同一分頁重新整理保留解鎖狀態；清除重置會一起移除記錄。 */
+var WORKFLOW_UNLOCKED_KEY = 'boda_workflow_unlocked_v1';
+function restoreWorkflowUnlocked() {
+  try {
+    if (sessionStorage.getItem(WORKFLOW_UNLOCKED_KEY) === '1') return true;
+  } catch (e) {}
+  /* 相容舊版本：網址與先前成功開啟的製作頁一致，代表已經開始編輯。
+     只有網址、沒有成功導覽記錄的新使用者，仍需先按「開始編輯」。 */
+  var hashView = String(window.location.hash || '').replace(/^#/, '');
+  if (!WORKFLOW_STEPS.some(function (s) { return s.key !== 'upload' && s.view === hashView; })) return false;
+  var previousView = '';
+  try { previousView = sessionStorage.getItem(VIEW_STORAGE_KEY) || ''; } catch (e) {}
+  if (!previousView) {
+    try { previousView = localStorage.getItem(VIEW_STORAGE_KEY) || ''; } catch (e) {}
+  }
+  return previousView === hashView;
+}
+var workflowUnlocked = restoreWorkflowUnlocked();
+function rememberWorkflowUnlocked() {
+  try { sessionStorage.setItem(WORKFLOW_UNLOCKED_KEY, '1'); } catch (e) {}
+}
+if (workflowUnlocked) rememberWorkflowUnlocked();
 function isWorkflowStepLocked(key) {
   return !workflowUnlocked && !!key && key !== 'upload';
 }
@@ -31615,6 +31635,7 @@ window.bodaWorkflowViewLocked = function (view) {
 window.bodaUnlockWorkflow = function () {
   if (workflowUnlocked) return;
   workflowUnlocked = true;
+  rememberWorkflowUnlocked();
   renderWorkflowNav();
 };
 

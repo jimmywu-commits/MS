@@ -1468,6 +1468,7 @@ function renderChecks() {
       wrap.innerHTML = '<div class="no-layouts">尚未載入任何排版</div>';
     }
       refreshAdditionalSlotsButton();
+      updateSearchImageColorRow();
     return;
   }
   /* 只有網址指定特定版位時才固定勾選；#all 比照無 hash，保留手動勾選能力。 */
@@ -1488,6 +1489,7 @@ function renderChecks() {
     el.addEventListener('change', function() { onCheck(Number(el.dataset.layoutId), el.checked); });
   });
     refreshAdditionalSlotsButton();
+    updateSearchImageColorRow();
 }
 
 function preferredSbaAppLayout(appLayouts) {
@@ -2588,7 +2590,7 @@ function broadcastColors() {
 }
 
 function getColorData() {
-  if (colorState.ctaBgAuto !== false) bnSyncAutoCtaBackground();
+  if (colorState.ctaBgAuto !== false || colorState.searchImageCtaBgAuto !== false) bnSyncAutoCtaBackground();
   var lockedCanvasBg = getCanvasBgHardLock();
   var data = {
     mainText:  colorState.mainText,
@@ -2599,6 +2601,8 @@ function getColorData() {
     ctaText:   colorState.ctaText,
     ctaTextAuto: colorState.ctaTextAuto !== false,
     ctaBgAuto: colorState.ctaBgAuto !== false,
+    searchImageCtaBgAuto: colorState.searchImageCtaBgAuto !== false,
+    manualColors: Object.assign({}, colorState.manualColors || {}),
     ctaBg:     colorState.ctaBg,
     searchImageCtaBg: colorState.searchImageCtaBg,
     tagColor: colorState.tagColor || 'red',
@@ -2842,10 +2846,13 @@ function postSharedCtaBgToParent(v){
 /* 只改 colorState（不廣播），讓外掛回灌狀態後也能套用；回傳實際採用的值。 */
 function applySharedCtaBgToState(v){
   if(!colorState) return '';
+  if(!isHexCanvasBg(v) && colorState.manualColors && colorState.manualColors.ctaBg &&
+     colorState.ctaBgAuto === false) return String(colorState.ctaBg).toLowerCase();
   if(isHexCanvasBg(v)){
     var safe = bnSafeRestrictedColor('ctaBg', v);
     colorState.ctaBg = safe;
-    colorState.searchImageCtaBg = bnSafeRestrictedColor('searchImageCtaBg', safe);
+    if(colorState.searchImageCtaBgAuto !== false)
+      colorState.searchImageCtaBg = bnSafeRestrictedColor('searchImageCtaBg', safe);
     colorState.ctaBgAuto = false;
     /* 吃色防護要在這裡就做掉：共用色與底色太接近（CR < 1.3）時 getColorData() 會自己改色，
        但那條路不會把改後的色寫回共用值，匯入工單／背景色工具就會跟曝光資源不同色。
@@ -2855,15 +2862,19 @@ function applySharedCtaBgToState(v){
       var eaten = bnFixEatenColors(probe);
       if(eaten.indexOf('ctaBg') >= 0 && isHexCanvasBg(probe.ctaBg)){
         colorState.ctaBg = probe.ctaBg;
-        colorState.searchImageCtaBg = bnSafeRestrictedColor('searchImageCtaBg', probe.ctaBg);
+        if(colorState.searchImageCtaBgAuto !== false)
+          colorState.searchImageCtaBg = bnSafeRestrictedColor('searchImageCtaBg', probe.ctaBg);
       }
     }
+    colorState.manualColors = colorState.manualColors || {};
+    colorState.manualColors.ctaBg = true;
     if(colorState.ctaTextAuto !== false){
       colorState.ctaText = bnCtaForegroundForBg(colorState.ctaBg, colorState.mainText, colorState.canvasBg);
     }
     return String(colorState.ctaBg).toLowerCase();
   }
   colorState.ctaBgAuto = true;
+  if(colorState.manualColors) delete colorState.manualColors.ctaBg;
   bnSyncAutoCtaBackground();
   return '';
 }
@@ -2911,6 +2922,8 @@ function postSharedCtaTextToParent(v){
 /* 只改 colorState（不廣播）；回傳實際採用的值（''＝自動）。 */
 function applySharedCtaTextToState(v){
   if(!colorState) return '';
+  if(!isHexCanvasBg(v) && colorState.manualColors && colorState.manualColors.ctaText &&
+     colorState.ctaTextAuto === false) return String(colorState.ctaText).toLowerCase();
   if(isHexCanvasBg(v)){
     colorState.ctaText = String(v).toLowerCase();
     colorState.ctaTextAuto = false;
@@ -2920,9 +2933,12 @@ function applySharedCtaTextToState(v){
       var eaten = bnFixEatenColors(probe);
       if(eaten.indexOf('ctaText') >= 0 && isHexCanvasBg(probe.ctaText)) colorState.ctaText = String(probe.ctaText).toLowerCase();
     }
+    colorState.manualColors = colorState.manualColors || {};
+    colorState.manualColors.ctaText = true;
     return String(colorState.ctaText).toLowerCase();
   }
   colorState.ctaTextAuto = true;
+  if(colorState.manualColors) delete colorState.manualColors.ctaText;
   colorState.ctaText = bnCtaForegroundForBg(colorState.ctaBg, colorState.mainText, colorState.canvasBg);
   return '';
 }
@@ -2952,6 +2968,7 @@ function applySharedTextPalette(palette){
   if(!colorState || !palette || typeof palette !== 'object') return false;
   var changed = false;
   ['mainText','subText','dateText','brandText'].forEach(function(key){
+    if(colorState.manualColors && colorState.manualColors[key]) return;
     var v = palette[key];
     if(!isHexCanvasBg(v)) return;
     v = String(v).toLowerCase();
@@ -3187,11 +3204,12 @@ function bnFixEatenColors(data){
   if(!data || !bnRestrictedColorRgb(data.canvasBg)) return fixed;
   var bg = data.canvasBg;
   ['mainText','brandText','subText','dateText','ctaBg','searchImageCtaBg'].forEach(function(k){
+    if(data.manualColors && data.manualColors[k]) return;
     if(data[k] === undefined || !bnIsEatenBy(data[k], bg)) return;
     var c = bnAutoRoleColor(k, data);
     if(c){ data[k] = bnSafeRestrictedColor(k, c); fixed.push(k); }
   });
-  if(data.ctaText !== undefined && data.ctaBg && bnIsEatenBy(data.ctaText, data.ctaBg)){
+  if(data.ctaText !== undefined && data.ctaBg && !(data.manualColors && data.manualColors.ctaText) && bnIsEatenBy(data.ctaText, data.ctaBg)){
     data.ctaText = bnAutoRoleColor('ctaText', data) || '#ffffff'; fixed.push('ctaText');
   }
   if(data.searchImageCtaText !== undefined && data.searchImageCtaBg && bnIsEatenBy(data.searchImageCtaText, data.searchImageCtaBg)){
@@ -3409,11 +3427,11 @@ function bnUpdateAutoTextColorDots(){
 }
 
 function bnSyncAutoCtaBackground(){
-  if(!colorState || colorState.ctaBgAuto === false) return;
+  if(!colorState || (colorState.ctaBgAuto === false && colorState.searchImageCtaBgAuto === false)) return;
   var bg = (typeof getAuthoritativeCanvasBg === 'function' && getAuthoritativeCanvasBg()) || colorState.canvasBg;
   var auto = bnAutoCtaBackground(bg, colorState.mainText, colorState.subText);
-  colorState.ctaBg = bnSafeRestrictedColor('ctaBg', auto);
-  colorState.searchImageCtaBg = bnSafeRestrictedColor('searchImageCtaBg', auto);
+  if(colorState.ctaBgAuto !== false) colorState.ctaBg = bnSafeRestrictedColor('ctaBg', auto);
+  if(colorState.searchImageCtaBgAuto !== false) colorState.searchImageCtaBg = bnSafeRestrictedColor('searchImageCtaBg', auto);
   if(colorState.ctaTextAuto !== false){
     colorState.ctaText = bnCtaForegroundForBg(colorState.ctaBg, colorState.mainText, bg);
   }
@@ -3429,11 +3447,10 @@ function applyAutoTextPalette(canvasBg, visualBg){
   }
   var palette = bnBuildAutoTextPalette(canvasBg, visualBg || canvasBg);
   if(/^#[0-9a-fA-F]{6}$/.test(canvasBg || '') && !colorState.canvasBg) colorState.canvasBg = canvasBg;
-  colorState.mainText = palette.mainText;
-  colorState.subText = palette.subText;
-  colorState.dateText = palette.dateText;
-  colorState.brandText = palette.mainText;
-  colorState.ctaBgAuto = true;
+  if(!colorState.manualColors.mainText) colorState.mainText = palette.mainText;
+  if(!colorState.manualColors.subText) colorState.subText = palette.subText;
+  if(!colorState.manualColors.dateText) colorState.dateText = palette.dateText;
+  if(!colorState.manualColors.brandText) colorState.brandText = palette.mainText;
   bnSanitizeRestrictedColorData(colorState);
   bnSyncAutoCtaBackground();
   bnUpdateAutoTextColorDots();
@@ -3520,6 +3537,8 @@ var colorState = {
   ctaText:   '#ffffff',
   ctaTextAuto: true,
   ctaBgAuto: true,
+  searchImageCtaBgAuto: true,
+  manualColors: {},
   ctaBg:     '#2540b5',
   searchImageCtaBg: '#2540b5',
   tagColor: 'red',
@@ -3604,6 +3623,19 @@ var COLOR_FIELDS = [
   { key: 'ctaBg',     label: 'CTA 底色' },
   { key: 'searchImageCtaBg', label: 'Search Image CTA 底色' }
 ];
+
+function updateSearchImageColorRow(){
+  var row = document.getElementById('bn-search-image-color-row');
+  if(!row) return;
+  var layouts = loadLayouts();
+  var hasSearchImage = Array.prototype.some.call(
+    document.querySelectorAll('#layout-checks input[type="checkbox"][data-layout-id]:checked'),
+    function(input){
+      var layout = layouts.find(function(item){ return String(item.id) === input.dataset.layoutId; });
+      return layout && /Search[_ ]Image/i.test(layout.file || layout.name || '');
+    });
+  row.style.display = hasSearchImage ? '' : 'none';
+}
 
 /* 自動模式兩顆都不亮（同代言人小字）；暫存還原後經 broadcastColors 同步。 */
 function refreshTagColorDots() {
@@ -3728,7 +3760,7 @@ var TEXT_COLOR_KEYS = ['brandText','mainText','subText','dateText'];
 var cpActiveKey = null;
 
 function renderColorPickers() {
-  if (colorState.ctaBgAuto !== false) bnSyncAutoCtaBackground();
+  if (colorState.ctaBgAuto !== false || colorState.searchImageCtaBgAuto !== false) bnSyncAutoCtaBackground();
   bnSanitizeRestrictedColorData(colorState);
   bnFixEatenColors(colorState);
   if (colorState.ctaTextAuto !== false) {
@@ -3740,6 +3772,7 @@ function renderColorPickers() {
   COLOR_FIELDS.forEach(function(f) {
     var row = document.createElement('div');
     row.className = 'color-row';
+    if(f.key === 'searchImageCtaBg') row.id = 'bn-search-image-color-row';
 
     var lbl = document.createElement('label');
     lbl.textContent = f.label;
@@ -3758,6 +3791,7 @@ function renderColorPickers() {
       renderLogoColorRow(document.getElementById('tag-color-row'));
     }
   });
+  updateSearchImageColorRow();
 
   /* 初始化 inline 文字色 dot（bound 保護，避免 renderColorPickers 重複呼叫時累積多個 handler）*/
   TEXT_COLOR_KEYS.forEach(function(k) {
@@ -4000,12 +4034,18 @@ function applyColor(color) {
   }
 
   if (cpActiveKey === 'ctaBg' || cpActiveKey === 'searchImageCtaBg') {
-    colorState.ctaBgAuto = false;
+    if(cpActiveKey === 'ctaBg') colorState.ctaBgAuto = false;
+    else colorState.searchImageCtaBgAuto = false;
   }
-  if ((cpActiveKey === 'subText' || cpActiveKey === 'mainText') && colorState.ctaBgAuto !== false) {
+  if ((cpActiveKey === 'subText' || cpActiveKey === 'mainText') &&
+      (colorState.ctaBgAuto !== false || colorState.searchImageCtaBgAuto !== false)) {
     bnSyncAutoCtaBackground();
   }
   if (cpActiveKey === 'ctaText') colorState.ctaTextAuto = false;
+  if(cpActiveKey !== 'canvasBg'){
+    colorState.manualColors = colorState.manualColors || {};
+    colorState.manualColors[cpActiveKey] = true;
+  }
   if ((cpActiveKey === 'ctaBg' || cpActiveKey === 'mainText') && colorState.ctaTextAuto !== false) {
     colorState.ctaText = bnCtaForegroundForBg(colorState.ctaBg, colorState.mainText, colorState.canvasBg);
   }
@@ -4040,7 +4080,7 @@ function applyColor(color) {
     var ctaTextDot = document.getElementById('dot-ctaText');
     if (ctaTextDot) ctaTextDot.style.background = colorState.ctaText;
   }
-  if (colorState.ctaBgAuto !== false) {
+  if (colorState.ctaBgAuto !== false || colorState.searchImageCtaBgAuto !== false) {
     ['ctaBg','searchImageCtaBg'].forEach(function(k){
       var d = document.getElementById('dot-' + k);
       if (d && colorState[k]) d.style.background = colorState[k];
@@ -4762,6 +4802,8 @@ window.addEventListener('storage', function (e) {
     return;
   }
   var help=document.getElementById('bn-sa-help'),fly=document.getElementById('bn-sa-flyout');
+  /* 左下角與 JPB 入口一致：反饋在教學上方，重置維持最上方。 */
+  help.parentNode.insertBefore(document.getElementById('bn-sa-feedback'),help);
   /* 重置＝原本的「清除本機暫存」（bn-state-plugin 建在下載／上傳暫存列的下一列），沿用同一套確認視窗與清除範圍 */
   document.getElementById('bn-sa-reset').addEventListener('click',function(){
     var bar=document.getElementById('_bn_save_bar');

@@ -964,6 +964,7 @@
       if(typeof global.bnSanitizeRestrictedColorData==='function'){
         nextColors = global.bnSanitizeRestrictedColorData(nextColors);
       }
+      if(!nextColors.manualColors || typeof nextColors.manualColors !== 'object') nextColors.manualColors = {};
       Object.assign(global.colorState,nextColors);
       if(typeof global.bnFixEatenColors==='function'){
         try{ global.bnFixEatenColors(global.colorState); }catch(_){ }
@@ -1401,7 +1402,8 @@
           Object.assign(global.colorState, {
             mainText:'#2b79c4', subText:'#2540b5', dateText:'#2b79c4',
             brandText:'#2b79c4', canvasBg:'#6bc0ec', ctaText:'#ffffff', ctaTextAuto:true,
-            ctaBgAuto:true, ctaBg:'#2540b5', searchImageCtaBg:'#2540b5',
+            ctaBgAuto:true, searchImageCtaBgAuto:true, manualColors:{},
+            ctaBg:'#2540b5', searchImageCtaBg:'#2540b5',
             tagColor:'red', tagColorAuto:true, logoColor:'white'
           });
           /* 預設文字／CTA 色改由父層吃色邏輯依預設底色推算（舊的固定藍對預設底會吃色）。 */

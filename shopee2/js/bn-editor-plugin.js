@@ -871,7 +871,7 @@
         }else if(Number(lg.ratio)>0 && !window.BNLogoTrim && !renderLogoList._loadingTrim){
           /* 從暫存檔還原的 LOGO 不會經過裁邊，BNLogoTrim 還沒載入：載入後再畫一次清單 */
           renderLogoList._loadingTrim=true;
-          loadScriptOnce('js/logo-autotrim-plugin.js?v=20261218-inset').then(function(){ renderLogoList(); })['catch'](function(){});
+          loadScriptOnce('js/logo-autotrim-plugin.js?v=20261221-logo-manual-scale').then(function(){ renderLogoList(); })['catch'](function(){});
         }
         /* 恢復「加圓邊和底色」狀態（縮圖直接顯示加好底色的圖） */
         if(lg.plate){ img.dataset.bnLogoRound='1'; }
@@ -993,7 +993,7 @@
         return window.BNLogoTrim.trim(src)['catch'](function(){ return null; });
       }
       if(window.BNLogoTrim) return run();
-      return loadScriptOnce('js/logo-autotrim-plugin.js?v=20261218-inset')
+      return loadScriptOnce('js/logo-autotrim-plugin.js?v=20261221-logo-manual-scale')
         .then(run)['catch'](function(){ return null; });
     }
     function logoAutoTrimSrc(src){
@@ -1031,7 +1031,7 @@
           .then(function(out){ lg.plateSrc = out; return lg; });
       }
       if(window.BNLogoTrim && window.BNLogoTrim.plate) return run();
-      return loadScriptOnce('js/logo-autotrim-plugin.js?v=20261218-inset').then(run)['catch'](function(){ return lg; });
+      return loadScriptOnce('js/logo-autotrim-plugin.js?v=20261221-logo-manual-scale').then(run)['catch'](function(){ return lg; });
     }
     function refreshAllLogoPlates(){
       return Promise.all((window._bnLogos || []).map(function(lg){
@@ -1974,6 +1974,8 @@
     function renderEndorserUI(){
       var photoBtn = document.getElementById('bn-endorser-photo-btn');
       var signBtn = document.getElementById('bn-endorser-sign-btn');
+      var note1Wrap = document.getElementById('bn-endorser-note-wrap1');
+      if(note1Wrap) note1Wrap.style.display = window._bnEndorserPhoto ? '' : 'none';
       var note2Wrap = document.getElementById('bn-endorser-note-wrap2');
       if(note2Wrap) note2Wrap.style.display = window._bnEndorserPhoto2 ? '' : 'none';
       if(photoBtn){
@@ -2133,7 +2135,7 @@
         '  <input type="file" id="bn-endorser-photo-inp" accept="image/*" style="display:none">',
         '  <input type="file" id="bn-endorser-sign-inp" accept="image/*" style="display:none">',
         '  <div class="bn-prod-list" id="bn-endorser-list"></div>',
-        '  <div class="bn-endorser-note-wrap">',
+        '  <div class="bn-endorser-note-wrap" id="bn-endorser-note-wrap1" style="display:none">',
         '    <label for="bn-endorser-note-inp"><span>代言人小字 1</span><span id="bn-endorser-note-count" class="bn-endorser-note-count">最多 10 字（兩排）</span></label>',
         '    <textarea id="bn-endorser-note-inp" rows="2" data-limit="10" placeholder="最多 10 字，每排 5 字（Enter 換第二排）"></textarea>',
         '    <div class="bn-endorser-note-color"><span>字色</span><button type="button" id="bn-endorser-note-auto" class="on" title="依小字底下的顏色自動用黑字或白字（同 MSBN）">自動黑白</button><input type="color" id="bn-endorser-note-color" value="#111827" title="手動指定字色"></div>',

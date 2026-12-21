@@ -135,6 +135,14 @@ html, body {
   }
 
   function syncHandlePositions(box, handleLayer){
+    if(box._bnVisible){
+      var visible = box._bnVisible, img = box.querySelector('img.bn-logo-img');
+      var scale = box.offsetWidth / visible.width;
+      img.style.width = visible.imageW * scale + 'px';
+      img.style.height = visible.imageH * scale + 'px';
+      img.style.left = (visible.imageX - visible.left) * scale + 'px';
+      img.style.top = (visible.imageY - visible.top) * scale + 'px';
+    }
     var left = box.offsetLeft, top = box.offsetTop, w = box.offsetWidth, h = box.offsetHeight;
     var map = {
       nw: {x: left,     y: top    },
@@ -236,7 +244,27 @@ html, body {
     });
   }
 
-  function buildLogoBox(src){
+  function visibleLogoRect(logo, img){
+    var nw = img.naturalWidth, nh = img.naturalHeight;
+    var pos = logo.editorPosition || {};
+    var frameW = Number(pos.frameRatio);
+    if(!(frameW > 0) || !isFinite(frameW)) frameW = logo.shape === 'horizontal' ? 2 : 1;
+    var fitW = Math.min(frameW, nw / nh), fitH = fitW * nh / nw;
+    var zoom = Number(pos.zoom);
+    if(!(zoom > 0) || !isFinite(zoom)) zoom = 1;
+    var imageW = fitW * zoom, imageH = fitH * zoom;
+    var dx = isFinite(pos.offsetX) ? Number(pos.offsetX) : 0;
+    var dy = isFinite(pos.offsetY) ? Number(pos.offsetY) : 0;
+    var imageX = (frameW - imageW) / 2 + dx * fitW;
+    var imageY = (1 - imageH) / 2 + dy * fitH;
+    var left = Math.max(0, imageX), top = Math.max(0, imageY);
+    var right = Math.min(frameW, imageX + imageW), bottom = Math.min(1, imageY + imageH);
+    if(right <= left || bottom <= top) return null;
+    return {left:left,top:top,width:right-left,height:bottom-top,
+      imageX:imageX,imageY:imageY,imageW:imageW,imageH:imageH,manualScale:Math.min(1,zoom)};
+  }
+
+  function buildLogoBox(logo){
     var zone = document.querySelector('.logo範圍');
     var canvas = document.getElementById('canvas');
     if(!zone || !canvas) return;
@@ -257,7 +285,7 @@ html, body {
       Array.prototype.slice.call(canvas.querySelectorAll('.bn-logo-handle-layer')).forEach(function(b){ b.remove(); });
     }
 
-    if(!src){ clearZone(); return; }
+    if(!logo || !logo.src){ clearZone(); return; }
 
     var img = new Image();
     img.className = 'bn-logo-img';
@@ -265,25 +293,36 @@ html, body {
       if(callToken !== buildLogoBox._token) return; /* 已經被更新的呼叫取代，這個舊結果直接放棄 */
       clearZone();
       var zw = zone.clientWidth || 120, zh = zone.clientHeight || 120;
-      var ratio = (img.naturalWidth && img.naturalHeight) ? (img.naturalWidth / img.naturalHeight) : 1;
+      var visible = visibleLogoRect(logo, img);
+      var ratio = visible ? visible.width / visible.height : img.naturalWidth / img.naturalHeight;
       var boxW, boxH, boxLeft, boxTop;
       var saved = loadLayout();
       if(saved){
-        boxW = saved.width; boxH = saved.height;
-        boxLeft = saved.left; boxTop = saved.top;
+        boxW = saved.width; boxH = boxW / ratio;
+        boxLeft = saved.left; boxTop = saved.top + (saved.height - boxH) / 2;
       }else{
-        boxW = Math.round(zw * 0.75); boxH = Math.round(boxW / ratio);
-        if(boxH > zh * 0.75){ boxH = Math.round(zh * 0.75); boxW = Math.round(boxH * ratio); }
+        boxH = zh * 0.75; boxW = boxH * ratio;
+        if(boxW > zw){ boxW = zw; boxH = boxW / ratio; }
+        if(visible){ boxW *= visible.manualScale; boxH *= visible.manualScale; }
         boxLeft = Math.round((zw - boxW)/2); boxTop = Math.round((zh - boxH)/2);
       }
 
       var box = document.createElement('div');
-      box.className = 'bn-logo-box';
-      box.style.cssText = 'position:absolute;left:' + boxLeft + 'px;top:' + boxTop + 'px;width:' + boxW + 'px;height:' + boxH + 'px;cursor:move;';
+      box.className = 'bn-logo-box bn-logo-slot';
+      box.style.cssText = 'position:absolute;overflow:hidden;left:' + boxLeft + 'px;top:' + boxTop + 'px;width:' + boxW + 'px;height:' + boxH + 'px;cursor:move;';
 
-      img.style.cssText = 'width:100%;height:100%;object-fit:contain;pointer-events:none;display:block;';
+      if(visible){
+        var scale = boxW / visible.width;
+        img.style.cssText = 'position:absolute;max-width:none;max-height:none;pointer-events:none;display:block;'
+          + 'width:' + visible.imageW * scale + 'px;height:' + visible.imageH * scale + 'px;'
+          + 'left:' + (visible.imageX - visible.left) * scale + 'px;'
+          + 'top:' + (visible.imageY - visible.top) * scale + 'px;';
+      }else{
+        img.style.cssText = 'width:100%;height:100%;object-fit:contain;pointer-events:none;display:block;';
+      }
       zone.appendChild(box);
       box.appendChild(img);
+      box._bnVisible = visible;
 
       var handleLayer = document.createElement('div');
       handleLayer.className = 'bn-logo-handle-layer';
@@ -301,7 +340,7 @@ html, body {
       setupDrag(box, zone, handleLayer, ratio);
       setupWheelZoom(box, zone, handleLayer, ratio);
     };
-    img.src = src;
+    img.src = logo.src;
   }
 
   window.addEventListener('message', function(e){
@@ -325,7 +364,7 @@ html, body {
       var logos = (e.data.type === 'bn-logos') ? (e.data.logos || [])
                  : (e.data.dataUrl ? [{src: e.data.dataUrl}] : []);
       var first = logos[0];
-      setTimeout(function(){ buildLogoBox(first ? first.src : null); }, 0);
+      setTimeout(function(){ buildLogoBox(first || null); }, 0);
     }
   });
 })();
