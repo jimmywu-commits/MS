@@ -2309,6 +2309,40 @@
     return best || box;
   }
 
+  /* 單一商品圖（沒有搭配贈品圖）旁邊若剛好貼著一顆圓標：圓標文字被刪光時，
+     比照商品／贈品那組的做法，把圓標讓出來的空間併進商品圖的預設擺放框，
+     置中、放大顯示。用幾何「左右緊鄰、同一水平帶」判斷配對，不依賴欄位編號
+     命名規則，因為有些版型（例如副區 E-1-1）圓標跟商品圖的編號是交錯對應的。
+     只找「緊貼著」的圓標（兩者間距在 40px 內），避免誤抓卡片另一側的圓標。 */
+  function adjacentBadgeBgFor(schema, layer) {
+    if (layer.width == null || layer.height == null) return null;
+    var pt = Number(layer.top || 0), pb = pt + Number(layer.height || 0);
+    var pl = Number(layer.left || 0), pr = pl + Number(layer.width || 0);
+    var best = null, bestGap = Infinity, ownOverlap = false;
+    function overlapsBox(a, l2, t2, r2, b2) {
+      var al = Number(a.left || 0), at = Number(a.top || 0);
+      return al < r2 && l2 < al + Number(a.width || 0) && at < b2 && t2 < at + Number(a.height || 0);
+    }
+    (schema.layers || []).forEach(function (l) {
+      if (!l || l.type !== 'circle' || l.width == null || l.height == null) return;
+      if (!/^badgeColor\d*$/i.test(String(l.field || ''))) return;
+      var bt = Number(l.top || 0), bb = bt + Number(l.height || 0);
+      var bl = Number(l.left || 0), br = bl + Number(l.width || 0);
+      /* 圓標直接壓在這張商品圖上：那就是它自己的圓標，讓出來的空間本來就在框內，不用長。 */
+      if (bl < pr && pl < br && bt < pb && pt < bb) { ownOverlap = true; return; }
+      /* 壓在別張商品／贈品圖上的圓標屬於那張圖，不能拿來長，否則會蓋到隔壁商品（例如 msbn_B_3_x）。 */
+      var ownedByOther = (schema.layers || []).some(function (o) {
+        return o && o !== layer && o.type === 'image' && o.width != null && o.height != null &&
+          /^(productImg|giftImg)\d*$/.test(String(o.field || '')) && overlapsBox(o, bl, bt, br, bb);
+      });
+      if (ownedByOther) return;
+      if (bb <= pt || bt >= pb) return; /* 沒有同一水平帶，跳過 */
+      var gap = bl >= pr ? (bl - pr) : (br <= pl ? (pl - br) : Infinity); /* 不是左右緊鄰就不算 */
+      if (gap < bestGap) { bestGap = gap; best = l; }
+    });
+    return (!ownOverlap && best && bestGap <= 40) ? best : null;
+  }
+
   /* 淺複製圖層並換掉範圍（不動到原始 schema，schema 是全部實例共用的） */
   function layerWithBox(layer, box) {
     var copy = {};
@@ -2687,6 +2721,21 @@
             delete grownPair.aspectBoxes;
             pushLayerHtml(grownPair, renderLayer(grownPair, grownPair.left, grownPair.top, data, null, renderOpts));
             return;
+          }
+          /* 2026-12-22：沒有贈品圖搭配、旁邊又緊貼著一顆圓標：圓標文字被刪光時視同
+             沒有圓標，商品圖的框直接長成跟圓標的聯集，置中放大。不限定商品圖還沒放圖
+             （比照上面「商品＋贈品」那組：selfFilled 時一樣會重算框），因為實務上匯入
+             工單常常一開始就自動帶入圖片，不會一直停在空白狀態。 */
+          if (!partnerLayer && isBadgeAutoHideSchema(renderOpts)) {
+            var adjacentBadge = adjacentBadgeBgFor(schema, layer);
+            var adjacentBadgeText = adjacentBadge && badgeTextLayerForBg(adjacentBadge, renderOpts);
+            if (adjacentBadgeText && badgeTextIsCleared(adjacentBadgeText, data, null)) {
+              var grownSolo = layerWithBox(layer, unionBoxOfLayers(layer, adjacentBadge));
+              delete grownSolo.aspectSource;
+              delete grownSolo.aspectBoxes;
+              pushLayerHtml(grownSolo, renderLayer(grownSolo, grownSolo.left, grownSolo.top, data, null, renderOpts));
+              return;
+            }
           }
         }
         if (absorb.hide.indexOf(layer) !== -1 && !hasRenderableImageValue(data && layer.field && data[layer.field])) {

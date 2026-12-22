@@ -256,7 +256,9 @@
     if(!el) return;
     var text = String(value == null ? '' : value);
     var fragment = document.createDocumentFragment();
-    var latin = /[A-Za-z0-9]+/g;
+    /* $ 跟數字一起算「英數」，套同一個品牌字體；不然 $ 單獨留在中文字體堆疊裡，
+       離開編輯模式重新套 span 後，$ 字型會跟旁邊的數字對不起來。 */
+    var latin = /[A-Za-z0-9$]+/g;
     var match, cursor = 0;
     while((match = latin.exec(text))){
       if(match.index > cursor) fragment.appendChild(document.createTextNode(text.slice(cursor, match.index)));
@@ -1361,13 +1363,16 @@
      只在首次放圖時等比例 cover；手動滾輪大小仍交給既有 Logo 暫存橋接。 */
   function _bnRenderArLogo(zone, logo, savedLayout){
     var src = bnLogoShownSrc(logo);
-    var remembered = zone._bnArLogoSrc === src ? zone._bnArLogoLayout : null;
+    var sig = _bnLogoLayoutSig(logo);
+    var remembered = zone._bnArLogoSrc === sig ? zone._bnArLogoLayout : null;
     var restored = savedLayout || remembered;
-    zone._bnArLogoSrc = src;
+    zone._bnArLogoSrc = sig;
     zone._bnArLogoLayout = restored || null;
     zone.style.display = 'block';
     zone.style.background = 'transparent';
     zone.style.opacity = '1';
+    var hasBgColor = !logo.plate && (logo.bgType === 'solid' || logo.bgType === 'white') &&
+      /^#[0-9a-f]{6}$/i.test(logo.bgColor || '');
     zone.style.overflow = 'hidden';
     zone.style.pointerEvents = 'auto';
     zone.title = '滑鼠滾輪可放大／縮小 Logo';
@@ -1380,6 +1385,16 @@
       var zw = zone.clientWidth, zh = zone.clientHeight;
       if(!(zw > 0 && zh > 0)) return;
       var scale = Math.max(zw / img.naturalWidth, zh / img.naturalHeight);
+      /* 2026-12-22（反饋）：方形照舊 cover。橫式／直式改以長邊為準等比放入、不裁切：
+         有底色（含白底）長邊 100%，空出來的部分用 LOGO 底色補滿；透明底長邊 80%（內縮 20%）。 */
+      var natRatio = img.naturalWidth / img.naturalHeight;
+      var elongated = natRatio > 1.5 || natRatio < 1 / 1.5;
+      zone.style.background = 'transparent';
+      if(elongated){
+        var fill = logo.bgType === 'transparent' ? 0.8 : 1;
+        scale = Math.min(zw / img.naturalWidth, zh / img.naturalHeight) * fill;
+        if(hasBgColor) zone.style.background = logo.bgColor;
+      }
       var w = img.naturalWidth * scale, h = img.naturalHeight * scale;
       var rect = {left:(zw-w)/2, top:(zh-h)/2, width:w, height:h};
       /* AR 顯示完整圖片（含原圖底色），不用 contentBox 去掉品牌圖四周。
@@ -1457,6 +1472,12 @@
   /* 首頁LOGO牆／AR_LOGO／Campaign Card 原本就有自己版位的存檔機制，跨版位
      同步進來的大小位置也要補送一次，重新整理後才不會被打回原狀。一般方／
      橫版位沒有這套存檔機制，維持原本「只在當次畫布互動」的限制。 */
+  var _bnCurrentSingleLogoSig = '';
+  function _bnLogoLayoutSig(lg){
+    if(!lg) return '';
+    return [lg.id || '', String(bnLogoShownSrc(lg) || '').length, lg.plate ? 1 : 0, lg.shape || '',
+      JSON.stringify(lg.editorPosition || null)].join('|');
+  }
   function _bnPersistSingleLogoTemplateLayout(el){
     if(!_bnSingleLogoTemplate) return;
     try{
@@ -1473,12 +1494,55 @@
             width:ir.width / scale, height:ir.height / scale};
         }
       }
+      layout.logoSig = _bnCurrentSingleLogoSig;
       window.parent.postMessage({
         type: (_bnCampaignCardTemplate && _bnCampaignCardLogoAsset) ? 'bn-campaign-card-logo-layout-update' : 'bn-searchicon-logo-layout-update',
         bnid: getCurrentBnId(),
         layout:layout
       }, '*');
     }catch(_){}
+  }
+
+  /* 2026-12-22：首頁LOGO牆／Campaign Card 的單張 LOGO（沒有加圓邊底色、
+     也不是多張並排的 bn-logo-slot）原本是純展示用的 <img>（pointer-events:
+     none），滑鼠滾輪完全沒反應。這裡補上跟 AR_LOGO／商品／人物框同一套滾輪
+     縮放手感：以目前滑鼠所在的圖片中心等比放大縮小，拿掉 max-width/height
+     限制讓圖片可以「持續放大」（超出 logo範圍的部分交給 zone 的
+     overflow:hidden 裁掉），縮放後記 manualLayout 並透過既有的
+     _bnPersistSingleLogoTemplateLayout 存檔，跟其他單張 LOGO 版位共用同一套
+     跨版位同步／重新整理還原機制。 */
+  function _bnBindSingleLogoWheelZoom(img, zone){
+    if(img._bnWheelZoomBound) return;
+    img._bnWheelZoomBound = true;
+    img.title = '滾輪可放大／縮小 Logo';
+    img.addEventListener('wheel', function(e){
+      if(!_bnSingleLogoTemplate) return;
+      var ir = img.getBoundingClientRect(), zr = zone.getBoundingClientRect();
+      if(!(ir.width > 0 && ir.height > 0)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var scale = _bnLogoZoneScale(zone);
+      var w = ir.width / scale, h = ir.height / scale;
+      var ratio = h > 0 ? w / h : 1;
+      var left = (ir.left - zr.left) / scale, top = (ir.top - zr.top) / scale;
+      var cx = left + w / 2, cy = top + h / 2;
+      var sc = e.deltaY < 0 ? 1.08 : 1 / 1.08;
+      var minW = 16;
+      var maxW = Math.max(zone.clientWidth, zone.clientHeight * ratio) * 10;
+      var newW = Math.max(minW, Math.min(maxW, w * sc));
+      var newH = ratio > 0 ? newW / ratio : newW;
+      img.dataset.manualLayout = '1';
+      img.dataset.ratio = ratio;
+      img.style.position = 'absolute';
+      img.style.transform = 'none';
+      img.style.maxWidth = 'none';
+      img.style.maxHeight = 'none';
+      img.style.width = newW + 'px';
+      img.style.height = 'auto';
+      img.style.left = (cx - newW / 2) + 'px';
+      img.style.top = (cy - newH / 2) + 'px';
+      _bnPersistSingleLogoTemplateLayout(img);
+    }, {passive:false});
   }
 
   /* 記住最新的商品可見清單：商品圖片非同步載入或版位重建後，
@@ -1818,6 +1882,10 @@
       else if (e.data.dataUrl) logos = [{id:'single', src:e.data.dataUrl}];
       /* 首頁 LOGO 牆與 Campaign Card 保留既有膠囊；Campaign Card 直接用該 LOGO 的底色填滿。 */
       if (_bnCampaignCardTemplate && _bnCampaignCardLogoAsset) logos = [_bnCampaignCardLogoAsset];
+      /* 存下來的滾輪版面只屬於當時那張 LOGO（含當時的編輯器設定）；換 LOGO、
+         重新裁切或在編輯器調整過，就不能再拿舊的大小位置套上去。 */
+      _bnCurrentSingleLogoSig = _bnLogoLayoutSig(logos[0]);
+      if(savedLogoLayout && savedLogoLayout.logoSig !== _bnCurrentSingleLogoSig) savedLogoLayout = null;
       var _capsuleFirstLogo = logos[0] || null;
       var _capsuleLogoBg = _capsuleFirstLogo && /^#[0-9a-f]{6}$/i.test(_capsuleFirstLogo.logoBg || '')
         ? _capsuleFirstLogo.logoBg : '';
@@ -1957,7 +2025,9 @@
               item.style.maxHeight = '100%';
               item.style.objectFit = 'contain';
               item.style.objectPosition = alignMode === 'center' ? 'center center' : 'left center';
-              item.style.pointerEvents = 'none';
+              /* 首頁LOGO牆／Campaign Card 這種單張、沒有並排的 LOGO 開放滾輪縮放；
+                 其餘共用這個 else 分支的版位維持原本「純展示、不可互動」。 */
+              item.style.pointerEvents = _bnSingleLogoTemplate ? 'auto' : 'none';
               if(!savedLogoLayout && item.naturalWidth && item.naturalHeight){
                 var fitWidth = Math.min(widths[i], zoneH * item.naturalWidth / item.naturalHeight);
                 var fitHeight = fitWidth * item.naturalHeight / item.naturalWidth;
@@ -1991,6 +2061,7 @@
             return;
           }
           img.src = bnLogoShownSrc(lg);
+          if(_bnSingleLogoTemplate) _bnBindSingleLogoWheelZoom(img, zone);
           imgs.push(img);
           zone.appendChild(img);
         });
@@ -6374,7 +6445,7 @@
        - filter：藏掉縮放點、旋轉把手、提醒框、背景遮罩；分層下載時藏掉另一層
        html-to-image 由瀏覽器自己畫（SVG foreignObject），calc() 背景位置、object-fit
        都能正確處理，不再需要 html2canvas 時代的背景像素換算與圖片網址替換。 */
-    var HIDE_SELECTOR='[data-corner],[data-rotate-handle],[data-rotate-badge],.bn-content-warning-tip,#_bn_bg_overlay';
+    var HIDE_SELECTOR='[data-corner],[data-rotate-handle],[data-rotate-badge],.bn-content-warning-tip,#_bn_bg_overlay,.bn-preview-only';
     function captureFilter(layer){
       return function(node){
         /* HTML 註解不會畫出來，而且內容有「--」（例如 --layers）時，html-to-image 產生的 SVG

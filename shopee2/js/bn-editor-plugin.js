@@ -936,7 +936,7 @@
     /* 懶載入 LOGO 浮動編輯器外掛，上傳流程跟工具列「編輯」按鈕共用。 */
     function ensureLogoPlateEditor(){
       if(window.BNLogoPlateEditor) return Promise.resolve();
-      return loadScriptOnce('js/logo-plate-editor-plugin.js?v=20261216-plate-frame');
+      return loadScriptOnce('js/logo-plate-editor-plugin.js?v=20261222-wide1');
     }
 
     /* 工具列「編輯」按鈕：開啟浮動視窗（方形／橫式、加圓邊和底色、滾輪縮放拖曳）。
@@ -951,6 +951,13 @@
             lo.shape = result.shape;
             lo.plate = result.plate;
             lo.editorPosition = result.editorPosition || null;
+            /* 使用者在編輯視窗拉裁切線確認：原圖真的被取代成裁好的版本，鏡頭
+               已經在編輯器裡歸零，這裡不用另外調整。originalSrc／cropBoxNorm
+               存下來才能讓下次重開編輯器還原裁切線、可以把裁掉的部份要回來。 */
+            if(result.src) lo.src = result.src;
+            if(result.src && Number(result.ratio) > 0) lo.ratio = Number(result.ratio);
+            lo.originalSrc = result.originalSrc || lo.originalSrc;
+            lo.cropBoxNorm = result.cropBoxNorm || null;
             if(lo.plate) lo.plateColor = logoPlateColor(lo);
             refreshLogoPlate(lo).then(function(){
               renderLogoList();
@@ -1002,15 +1009,38 @@
         return (r && r.trimmed && r.src) ? r.src : null;
       });
     }
-    /* 把裁邊結果寫進 logo 物件：src 用裁好的、比例用 LOGO 實際內容的比例 */
+    /* 把裁邊結果寫進 logo 物件：src 用裁好的、比例用 LOGO 實際內容的比例
+       2026-12-22（反饋）：白底／透明底多半是上傳時隨便截的留白，直接主動裁掉
+       （info.src 本來就是裁好的版本，不用自己重畫）；有色底（像 SUNFAR 那種
+       品牌色底）視為刻意設計過的版面，不自動裁，維持原始尺寸。不論哪一種，
+       lg.trimBox 都存起來（原圖座標），讓使用者在「編輯 LOGO」裡用「裁切範圍」／
+       「原始尺寸」兩顆按鈕隨時切換、不用重新偵測一次。 */
     function applyLogoTrimInfo(lg, info){
       if(!lg || !info) return lg;
-      /* 2026-12-14：裁切範圍只拿來判斷方／橫比例，不再覆蓋成裁切後的圖，
-         畫布／縮圖清單／加圓邊底色一律使用原圖（lg.src 維持上傳當下的原圖）。 */
       if(Number(info.ratio) > 0) lg.ratio = Number(info.ratio);
       lg.shape = info.shape || logoShapeOf(lg.ratio);
       lg.bgType = info.bgType || 'none';
       lg.bgColor = info.bgColor || '';
+      lg.trimBox = info.box || null;
+      var autoCropWorthy = !lg.cropBoxNorm && info.trimmed && info.box && info.src &&
+        (lg.bgType === 'white' || lg.bgType === 'transparent');
+      if(autoCropWorthy){
+        var nat = info.box.natural;
+        if(nat && nat.width > 0 && nat.height > 0){
+          lg.originalSrc = lg.originalSrc || lg.src;
+          lg.src = info.src;
+          lg.cropBoxNorm = {
+            x0: info.box.x / nat.width, y0: info.box.y / nat.height,
+            x1: (info.box.x + info.box.width) / nat.width, y1: (info.box.y + info.box.height) / nat.height
+          };
+          lg.editorPosition = null;
+        }
+      } else if(!lg.cropBoxNorm && info.box && info.box.natural &&
+                info.box.natural.width > 0 && info.box.natural.height > 0){
+        /* 有色底不裁也不放大：方／橫要看整張原圖的比例，不是內容的比例。 */
+        lg.ratio = info.box.natural.width / info.box.natural.height;
+        lg.shape = logoShapeOf(lg.ratio);
+      }
       return lg;
     }
     /* 方／橫：6:4～4:6 之間都算方（與 BNLogoTrim.classify 相同規則） */
@@ -1078,6 +1108,10 @@
                   lg.shape = result.shape;
                   lg.plate = result.plate;
                   lg.editorPosition = result.editorPosition || null;
+                  if(result.src) lg.src = result.src;
+                  if(result.src && Number(result.ratio) > 0) lg.ratio = Number(result.ratio);
+                  lg.originalSrc = result.originalSrc || lg.originalSrc;
+                  lg.cropBoxNorm = result.cropBoxNorm || null;
                   if(lg.plate) lg.plateColor = logoPlateColor(lg);
                   window._bnLogos.push(lg);
                   window._bnLogoDataUrl=window._bnLogos[0].src;

@@ -56,7 +56,10 @@
       if(light.background.legacySrc) light.background.legacySrc = '__BN_IDB__';
     }
     if(light.products){ light.products.forEach(function(p){ if(p && p.src) p.src='__BN_IDB__'; }); }
-    if(light.logos){ light.logos.forEach(function(l){ if(l && l.src) l.src='__BN_IDB__'; }); }
+    if(light.logos){ light.logos.forEach(function(l){
+      if(l && l.src) l.src='__BN_IDB__';
+      if(l && l.originalSrc) l.originalSrc='__BN_IDB__'; /* 裁切前原圖，跟 src 一樣大 */
+    }); }
     if(light.character && light.character.src){ light.character.src='__BN_IDB__'; }
     if(light.character2 && light.character2.src){ light.character2.src='__BN_IDB__'; }
     /* Campaign Card 專屬商品／LOGO：圖片只存在大型暫存完整版，輕量版只留位置 */
@@ -126,7 +129,7 @@
       light.logos.forEach(function(ll, i){
         var target = (ll && ll.id && logosById[ll.id]) || merged.logos[i];
         if(!target || !ll) return;
-        Object.keys(ll).forEach(function(k){ if(k !== 'src' && ll[k] !== undefined) target[k] = clone(ll[k]); });
+        Object.keys(ll).forEach(function(k){ if(k !== 'src' && k !== 'originalSrc' && ll[k] !== undefined) target[k] = clone(ll[k]); });
       });
     }
 
