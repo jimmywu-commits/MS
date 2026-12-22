@@ -846,6 +846,8 @@
     var fontPx=Math.max(BN_CONTENT_WARNING_MIN_CANVAS_FONT,
       Math.ceil(BN_CONTENT_WARNING_MIN_VISIBLE_FONT/previewScale));
     fontPx=Math.min(30,fontPx);
+    /* 2026-12-22（反饋）：警語整體縮小 10%，減少換行、預覽不會被撐出捲軸。 */
+    fontPx=Math.round(fontPx*0.9*10)/10;
 
     var cr=cv.getBoundingClientRect();
     var targets=Array.prototype.slice.call(cv.querySelectorAll('.bn-content-warning-target'));
@@ -1137,9 +1139,51 @@
       tip.style.top=(ch+gap)+'px';
       tip.dataset.bnPlacement='board-bottom';
       extentH=Math.max(extentH,ch+gap+tip.offsetHeight+8);
+      bnWatchContentWarningTipSize(tip);
     });
     bnPostContentWarningBounds(cw,extentH);
   };
+
+  /* 2026-12-22（反饋：預覽出現上下、左右捲軸）：警語列的高度在回報給父頁之後還可能
+     變高（字型晚載入、預覽縮放改變字級後多換一行），父頁的 iframe 就差幾 px，
+     出現直向捲軸，直向捲軸又吃掉寬度，連帶出現橫向捲軸。
+     改成監看警語列尺寸，一變就重新回報；另外警語顯示期間 html/body 不出捲軸
+     （iframe 已經依回報尺寸放大，這裡只是保險，不會裁到內容）。 */
+  var _bnContentWarningTipObserver=null;
+  function bnReportContentWarningBoardBounds(){
+    if(window.__bnContentWarningCaptureActive) return;
+    var cv=document.getElementById('canvas');
+    if(!cv) return;
+    var tips=document.querySelectorAll('.bn-content-warning-tip');
+    if(!tips.length) return;
+    var cw=cv.offsetWidth||parseFloat(cv.style.width)||0;
+    var ch=cv.offsetHeight||parseFloat(cv.style.height)||0;
+    var extentH=ch;
+    tips.forEach(function(tip){
+      if(tip.style.display==='none') return;
+      extentH=Math.max(extentH,(parseFloat(tip.style.top)||ch+8)+tip.offsetHeight+8);
+    });
+    bnPostContentWarningBounds(cw,extentH);
+  }
+  function bnWatchContentWarningTipSize(tip){
+    if(!window.ResizeObserver||tip._bnSizeWatched) return;
+    if(!_bnContentWarningTipObserver){
+      _bnContentWarningTipObserver=new window.ResizeObserver(function(){
+        bnReportContentWarningBoardBounds();
+      });
+    }
+    tip._bnSizeWatched=true;
+    _bnContentWarningTipObserver.observe(tip);
+  }
+  if(document.fonts&&document.fonts.addEventListener){
+    document.fonts.addEventListener('loadingdone',bnReportContentWarningBoardBounds);
+  }
+  (function(){
+    var st=document.createElement('style');
+    st.id='_bn_content_warning_noscroll_style';
+    st.textContent='html.bn-content-warning-active,html.bn-content-warning-active body{overflow:hidden !important;}';
+    (document.head||document.documentElement).appendChild(st);
+  })();
 
   /* 商品框 = 商品本體（不含影子）的範圍。完整圖片（含影子）以百分比定位放大，
      讓商品本體剛好對齊框；框外的影子因 overflow:visible 仍會顯示，圖片不被裁切。 */
@@ -1472,6 +1516,29 @@
   /* 首頁LOGO牆／AR_LOGO／Campaign Card 原本就有自己版位的存檔機制，跨版位
      同步進來的大小位置也要補送一次，重新整理後才不會被打回原狀。一般方／
      橫版位沒有這套存檔機制，維持原本「只在當次畫布互動」的限制。 */
+  /* 2026-12-22（反饋：首頁LOGO牆／Campaign Card／AR LOGO 的 LOGO 偏左被切掉）：
+     編輯器的橫式是 490:50 帶狀框（frameRatio≈9.8），LOGO 比框窄時「靠左」只是
+     橫式版位的排法，不是使用者拖過的位移；舊版編輯器卻把靠左存成負的 offsetX，
+     置中排的版位套上去就整張往左偏。LOGO 沒有比帶狀框寬（左右不會被裁）時，
+     左右位移一律視為 0；上下同理（沒有比框高就上下置中）。新版編輯器也改成存 0，
+     這裡負責把已經存下來的舊資料一起修正。 */
+  function _bnNormalizeBandLogoPosition(lg){
+    var pos = lg && lg.editorPosition;
+    var frameW = pos && Number(pos.frameRatio);
+    if(!pos || !(frameW > 3) || !isFinite(frameW) || lg.plate) return lg;
+    var r = Number(lg.ratio);
+    if(!(r > 0) || !isFinite(r)) return lg;
+    var zoom = Number(pos.zoom); if(!(zoom > 0) || !isFinite(zoom)) zoom = 1;
+    var fitW = Math.min(frameW, r), fitH = fitW / r;
+    var fixX = pos.offsetX && fitW * zoom <= frameW + 1e-3;
+    var fixY = pos.offsetY && fitH * zoom <= 1 + 1e-3;
+    if(!fixX && !fixY) return lg;
+    var out = {}; for(var k in lg) out[k] = lg[k];
+    out.editorPosition = {}; for(var p in pos) out.editorPosition[p] = pos[p];
+    if(fixX) out.editorPosition.offsetX = 0;
+    if(fixY) out.editorPosition.offsetY = 0;
+    return out;
+  }
   var _bnCurrentSingleLogoSig = '';
   function _bnLogoLayoutSig(lg){
     if(!lg) return '';
@@ -1774,6 +1841,21 @@
 
     if (e.data.type === 'bn-logo' || e.data.type === 'bn-logos') {
       var zone = null;
+      /* 2026-12-22（反饋）：Search_Image 系列的 LOGO 一律放滿各自的 LOGO 範圍。
+         編輯結果要同步：裁切（lg.src 本身就是裁好的圖）、加圓邊底色（外框裡 LOGO
+         的位置大小就是 editorPosition）、放大後只露出的那一段（zoom>1），都照編輯器；
+         只有「縮小」（zoom<1，給橫式帶狀版位參考用）不套用，否則就放不滿。 */
+      if(/^search_image\dlogo$/i.test(fname || '') && Array.isArray(e.data.logos)){
+        e.data.logos = e.data.logos.map(function(lg){
+          if(!lg || !lg.editorPosition || lg.plate) return lg;
+          if(!(Number(lg.editorPosition.zoom) < 1)) return lg;
+          var out = {}; for(var k in lg) out[k] = lg[k];
+          var pos = {}; for(var p in lg.editorPosition) pos[p] = lg.editorPosition[p];
+          pos.zoom = 1; pos.offsetX = 0; pos.offsetY = 0;
+          out.editorPosition = pos;
+          return out;
+        });
+      }
       /* Search_Image2：依 logo index 分左右 zone */
       var _fname2 = decodeURIComponent(location.pathname.split('/').pop()).toLowerCase();
       if(_fname2.indexOf('search_image2') !== -1 || _fname2.indexOf('search_image3') !== -1){
@@ -1785,8 +1867,10 @@
           ? ['logo範圍_左','logo範圍_中','logo範圍_右']
           : ['logo範圍_左','logo範圍_右'];
         var _siPlaced = [];
+        /* 2026-12-22（反饋）：每顆 LOGO 各自放滿自己的 LOGO 範圍（contain）。
+           以前所有 LOGO 共用「最寬那顆」的縮放比例，例如 8:1 的長 LOGO 會把
+           旁邊方形／膠囊 LOGO 一起縮到只剩十幾 px 高。 */
         function _siRelayoutLogos(){
-          var scale = 1;
           var sizes = _siPlaced.map(function(entry){
             var item = entry.item;
             var box = entry.wrap && item._bnPlateBox;
@@ -1794,13 +1878,13 @@
             var ratio = box ? box.cw / box.ch : (visible ? visible.width / visible.height : 0);
             if(!(ratio > 0)) return null;
             var h = entry.zone.clientHeight, w = h * ratio;
-            scale = Math.min(scale, entry.zone.clientWidth / w);
-            return {width:w, height:h, visible:visible};
+            var s = Math.min(1, Math.max(0, entry.zone.clientWidth / w));
+            return {width:w, height:h, visible:visible, scale:s};
           });
-          scale = Math.min(1, Math.max(0, scale));
           _siPlaced.forEach(function(entry, i){
             var size = sizes[i];
             if(!size) return;
+            var scale = size.scale;
             if(entry.wrap) _bnFitPlatedLogo(entry.item, size.width * scale,
               size.height * scale, entry.logo.editorPosition);
             else _bnFitVisibleLogoSlot(entry.item, entry.item.firstElementChild,
@@ -1882,6 +1966,7 @@
       else if (e.data.dataUrl) logos = [{id:'single', src:e.data.dataUrl}];
       /* 首頁 LOGO 牆與 Campaign Card 保留既有膠囊；Campaign Card 直接用該 LOGO 的底色填滿。 */
       if (_bnCampaignCardTemplate && _bnCampaignCardLogoAsset) logos = [_bnCampaignCardLogoAsset];
+      logos = logos.map(_bnNormalizeBandLogoPosition);
       /* 存下來的滾輪版面只屬於當時那張 LOGO（含當時的編輯器設定）；換 LOGO、
          重新裁切或在編輯器調整過，就不能再拿舊的大小位置套上去。 */
       _bnCurrentSingleLogoSig = _bnLogoLayoutSig(logos[0]);

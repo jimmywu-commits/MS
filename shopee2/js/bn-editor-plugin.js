@@ -936,7 +936,7 @@
     /* 懶載入 LOGO 浮動編輯器外掛，上傳流程跟工具列「編輯」按鈕共用。 */
     function ensureLogoPlateEditor(){
       if(window.BNLogoPlateEditor) return Promise.resolve();
-      return loadScriptOnce('js/logo-plate-editor-plugin.js?v=20261222-wide1');
+      return loadScriptOnce('js/logo-plate-editor-plugin.js?v=20261222-band2');
     }
 
     /* 工具列「編輯」按鈕：開啟浮動視窗（方形／橫式、加圓邊和底色、滾輪縮放拖曳）。

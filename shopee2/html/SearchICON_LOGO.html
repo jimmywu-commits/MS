@@ -327,7 +327,9 @@ html, body {
       var handleLayer = document.createElement('div');
       handleLayer.className = 'bn-logo-handle-layer';
       handleLayer.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:50;';
-      ['nw','ne','sw','se'].forEach(function(c){
+      /* 2026-12-22（反饋）：不要四角的藍色控制點；縮放改用滑鼠滾輪，拖曳移動照舊。
+         handleLayer 保留（空的），syncHandlePositions／setupDrag 找不到控制點會自動略過。 */
+      [].forEach(function(c){
         var h = document.createElement('div');
         h.dataset.corner = c;
         h.style.cssText = 'position:absolute;width:14px;height:14px;border-radius:50%;background:#4a90e2;border:2px solid #fff;pointer-events:auto;'

@@ -590,6 +590,14 @@
       result.cropBoxNorm = null;
       result.editorPosition = positionFromRect(imageRect(), state.naturalRatio);
     }
+    /* 橫式帶狀框：LOGO 沒有比框寬時，靠左只是橫式版位的排法，不是使用者的位移，
+       存 0，置中排的版位（首頁LOGO牆／Campaign Card／AR LOGO）才不會整張偏左；
+       上下同理。超出框時位移才有意義（決定露出哪一段）。 */
+    if(isBand()){
+      var br = (state.mode === 'crop' && state.cropNorm && !isFullNorm(state.cropNorm)) ? cropRect() : imageRect();
+      if(br.x1 - br.x0 <= f.w + 0.5) result.editorPosition.offsetX = 0;
+      if(br.y1 - br.y0 <= f.h + 0.5) result.editorPosition.offsetY = 0;
+    }
     if(state.plate) result.editorPosition.plateFrameRatio = f.w / f.h;
     result.originalSrc = state.originalSrc;
     var cb = state.callbacks;
