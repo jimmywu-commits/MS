@@ -1124,30 +1124,38 @@
     setTimeout(function(){ global._bnStateApplying = false; }, 1800);
   }
 
+  /* 啟動時的版位／配色訊息會觸發 dirty；必須先讀完舊暫存，才允許寫入。 */
+  var restorePending = true, resolveStateReady;
+  var stateReady = new Promise(function(resolve){ resolveStateReady = resolve; });
+  function finishStateReady(){
+    restorePending = false;
+    resolveStateReady();
+  }
   function autoSave(){
     /* 清除暫存時禁止任何計時器／beforeunload 再把舊狀態寫回去。 */
-    if(global._bnExporting || global._bnStateDownloading || global._bnClearingState) return;
+    if(restorePending || global._bnStateApplying || global._bnExporting || global._bnStateDownloading || global._bnClearingState) return Promise.resolve({saved:false,reason:'busy'});
     var state;
     try{ state = collectState(); }
     catch(e){ console.warn('[BNState] collectState 失敗', e); return; }
 
     /* 完整資料（含背景圖、商品圖、logo dataURL）優先寫入 大型暫存。 */
-    idbSetState(state).catch(function(e){
+    var saving = idbSetState(state).then(function(){ return {saved:true}; }).catch(function(e){
       console.warn('[BNState] 大型暫存 autoSave 失敗，改嘗試 本機暫存 完整備援', e);
-      try{ BnStore.local.set(STORAGE_KEY + '_full', JSON.stringify(state)); }
-      catch(err){ console.warn('[BNState] 本機暫存 full autoSave 也失敗，可能圖片太大', err); }
+      try{ BnStore.local.set(STORAGE_KEY + '_full', JSON.stringify(state)); return {saved:true,fallback:true}; }
+      catch(err){ console.warn('[BNState] 本機暫存 full autoSave 也失敗，可能圖片太大', err); return {saved:false}; }
     });
 
     /* 本機暫存 只放輕量摘要供文字/工具列備援；帶 _heavyStripped，載入時不會拿它清掉背景/商品/logo。 */
     try{ BnStore.local.set(STORAGE_KEY, JSON.stringify(stripHeavyStateForLightStore(state))); }
     catch(e){ console.warn('[BNState] 本機暫存 light autoSave 失敗',e); }
+    return saving;
   }
 
   function autoLoad(){
     var localFull = readLocalState(STORAGE_KEY + '_full');
     var localLight = readLocalState(STORAGE_KEY);
 
-    idbGetState().then(function(idbState){
+    return idbGetState().then(function(idbState){
       /* 不能盲目用 大型暫存：若上一輪 IDB 寫入失敗或落後，會讀到更舊的商品位置。
          這裡改成在 IDB / 本機暫存 full 之間取 ts 最新的完整 state；
          只有沒有完整 state 時，才使用輕量備援，避免舊資料蓋掉新畫面。 */
@@ -1167,7 +1175,7 @@
       var full = getNewestState([localFull], true);
       if(full){ applyState(mergeLightIntoFull(full, localLight)); return; }
       if(localLight) applyState(localLight);
-    });
+    }).then(function(){ finishStateReady(); },function(error){ finishStateReady(); throw error; });
   }
 
   function startAutoSave(){
@@ -1178,7 +1186,7 @@
          舊邏輯只接受 sidebar 事件，導致商品拖曳/縮放、背景畫布設定等不會寫入本機暫存，刷新後就回到舊資料。 */
       var isDirtyEvent = e && e.type === 'bn-state-dirty';
       var fromSidebar = !e || (e.target && e.target.closest && e.target.closest('#sidebar'));
-      if(global._bnExporting || global._bnStateDownloading || global._bnStateApplying || global._bnClearingState) return;
+      if(restorePending || global._bnExporting || global._bnStateDownloading || global._bnStateApplying || global._bnClearingState) return;
       if(isDirtyEvent || fromSidebar){
         clearTimeout(global._bnSaveTimer);
         global._bnSaveTimer=setTimeout(autoSave, isDirtyEvent ? 250 : 1500);
@@ -1477,7 +1485,8 @@
   }
 
   ready(function(){
-    global._bnStatePlugin = { save:autoSave, load:autoLoad, collect:collectState, apply:applyState, toast:showToast };
+    global._bnStatePlugin = { save:autoSave, load:autoLoad, collect:collectState, apply:applyState, toast:showToast,
+      whenReady:function(){ return stateReady; } };
     installParentStateBridge();
 
     /* banwords */
