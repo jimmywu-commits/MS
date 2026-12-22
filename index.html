@@ -18572,7 +18572,9 @@ function fitSubareaIconAwayFromCta(box) {
   var root = box.closest && box.closest('[data-bn-schema-id]');
   if (!root) return;
   var obstacles = importSubareaIconCtaObstacles(root, box);
-  if (!obstacles.length) return;
+  /* 並排版型的商品框接近正方形，ICON 滿框會太擠，預設縮成 75%。 */
+  var baseFactor = box.getAttribute('data-import-icon-zone') === 'subarea-side' ? 0.75 : 1;
+  if (!obstacles.length && baseFactor === 1) return;
   Array.prototype.forEach.call(box.querySelectorAll('img.bn-imggroup-img[data-import-icon-asset="1"]'), function (img) {
     if (!img || !img.getBoundingClientRect) return;
     var currentTransform = img.style.transform || '';
@@ -18584,7 +18586,7 @@ function fitSubareaIconAwayFromCta(box) {
     if (!imgRect.width || !imgRect.height) return;
     var cx = imgRect.left + imgRect.width / 2;
     var cy = imgRect.top + imgRect.height / 2;
-    var factor = 1;
+    var factor = baseFactor;
     obstacles.forEach(function (obstacle) {
       var obRect = obstacle.getBoundingClientRect();
       if (!obRect.width || !obRect.height || !importRectIntersects(imgRect, obRect, 3)) return;
@@ -18657,6 +18659,25 @@ function applySubareaIconPlacementZone(box) {
     importSetSubareaIconImageFit(box);
     refreshSubareaIconLayout(box);
     return;
+  }
+  /* 左文右圖的並排版型（A-4-1、A-5、B-4-1、B-5、C-4、D-4）：品名在商品框旁邊而非下方，
+     ICON 直接留在原本的商品圖框，大小比照商品圖，不搬去中間空檔。 */
+  var ownRect = importRootLocalRect(root, box);
+  if (ownRect && ownRect.width > 0) {
+    var sideText = Array.prototype.slice.call(root.querySelectorAll('[data-field], [data-text-field]')).filter(function (el) {
+      if (box.contains(el)) return false;
+      var k = String(el.getAttribute('data-field') || el.getAttribute('data-text-field') || '');
+      return /name|warn/i.test(k);
+    });
+    var nameRects = sideText.map(function (el) { return importRootLocalRect(root, el); }).filter(function (r) { return r && r.width > 0; });
+    if (nameRects.length && nameRects.every(function (r) { return r.right <= ownRect.left + 1 || ownRect.right <= r.left + 1; })) {
+      box.setAttribute('data-image-boundary', 'own');
+      box.setAttribute('data-import-icon-zone', 'subarea-side');
+      box.style.background = 'transparent';
+      importSetSubareaIconImageFit(box);
+      refreshSubareaIconLayout(box);
+      return;
+    }
   }
   var margin = Math.max(6, Math.min(12, Math.round(Math.min(rootW, rootH) * 0.025)));
   var card = root.querySelector('[data-color-field="bgColor"]') || root.querySelector('[data-color-field*="card"]');
