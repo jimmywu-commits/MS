@@ -50,6 +50,7 @@
 .bn-prod-move button{padding:1px 5px;font-size:10px;line-height:1.2}
 #bn-prod-open-btn{display:block;width:100%;padding:8px;background:var(--bg2,#1c2333);border:1.5px dashed var(--border,#30363d);border-radius:7px;color:var(--text2,#8b949e);font-size:11px;cursor:pointer;text-align:center;transition:.15s;margin-bottom:2px}
 #bn-prod-open-btn:hover{border-color:var(--accent,#1f6feb);color:var(--accent,#1f6feb)}
+#bn-prod-open-btn:disabled:hover{border-color:var(--border,#30363d);color:var(--text2,#8b949e)}
 #bn-char-open-btn{display:block;width:100%;padding:8px;background:var(--bg2,#1c2333);border:1.5px dashed #e2874a;border-radius:7px;color:#e2874a;font-size:11px;cursor:pointer;text-align:center;transition:.15s}
 #bn-char-open-btn:hover{border-color:#e2874a;background:rgba(226,135,74,.08)}
 #bn-char-open-btn.has-char{border-style:solid}
@@ -1498,15 +1499,34 @@
       ctx.drawImage(img, 0, 0, w, h);
       var d;
       try{ d = ctx.getImageData(0, 0, w, h).data; }catch(_){ return {src:img.src, ratio:nw / nh}; }
-      var x0 = w, y0 = h, x1 = -1, y1 = -1, translucent = false;
+      /* 範圍比照商品：alpha 門檻同 autoTrim（>18），去背工具留下的淡殘影不算人物；
+         跟人物本體隔一段空白、量又很少的零星雜點也不算，否則框會被撐到整張圖寬，
+         蓋住下面的其他代言人，點不到。人物本身的邊緣（手指、髮尾）不會被裁掉。 */
+      var cols = new Uint32Array(w), rows = new Uint32Array(h), total = 0, translucent = false;
       for(var y = 0; y < h; y++){
         for(var x = 0; x < w; x++){
           var a = d[(y * w + x) * 4 + 3];
           if(a < 250) translucent = true;
-          if(a > 8){ if(x < x0) x0 = x; if(x > x1) x1 = x; if(y < y0) y0 = y; if(y > y1) y1 = y; }
+          if(a > 18){ cols[x]++; rows[y]++; total++; }
         }
       }
-      if(x1 < 0){ x0 = 0; y0 = 0; x1 = w - 1; y1 = h - 1; }
+      function mainSpan(arr){
+        var n = arr.length, gap = Math.max(4, Math.round(n * 0.01)), segs = [], cur = null, empty = 0;
+        for(var i = 0; i < n; i++){
+          if(arr[i] > 0){
+            if(cur && empty < gap){ cur.end = i; cur.mass += arr[i]; }
+            else { cur = {start:i, end:i, mass:arr[i]}; segs.push(cur); }
+            empty = 0;
+          } else { empty++; }
+        }
+        var minMass = total * 0.005;
+        while(segs.length > 1 && segs[0].mass < minMass) segs.shift();
+        while(segs.length > 1 && segs[segs.length - 1].mass < minMass) segs.pop();
+        return segs.length ? [segs[0].start, segs[segs.length - 1].end] : null;
+      }
+      var xs = total ? mainSpan(cols) : null, ys = total ? mainSpan(rows) : null;
+      var x0 = 0, x1 = w - 1, y0 = 0, y1 = h - 1;
+      if(xs && ys){ x0 = xs[0]; x1 = xs[1]; y0 = ys[0]; y1 = ys[1]; }
       var tw = x1 - x0 + 1, th = y1 - y0 + 1;
       if(tw === w && th === h && sc === 1) return {src:img.src, ratio:w / h};
       var o = document.createElement('canvas'); o.width = tw; o.height = th;
@@ -3518,7 +3538,25 @@
     var POS_LABELS = ['主品（中）', '左配品', '右配品'];
     var POS_COLORS = ['#4a90e2', '#687090', '#687090'];
 
+    /* 商品圖已滿 3 張時鎖住上傳鈕（比照代言人照／簽名檔），避免按了沒反應看起來像壞掉；
+       原本的按鈕文字（曝光資源側欄會改成「點擊上傳商品圖」）先記下，移除商品後還原。 */
+    function updateProdUploadBtn(){
+      var btn=document.getElementById('bn-prod-open-btn');
+      if(!btn)return;
+      var full=(window._bnProducts||[]).length>=MAX_PROD;
+      if(full){
+        if(!btn.classList.contains('at-cap'))btn.dataset.bnLabel=btn.textContent;
+        btn.textContent='商品圖已達上限（'+MAX_PROD+' 張）';
+      }else if(btn.classList.contains('at-cap')&&btn.dataset.bnLabel){
+        btn.textContent=btn.dataset.bnLabel;
+      }
+      btn.classList.toggle('at-cap',full);
+      btn.disabled=full;
+      btn.style.opacity=full?'0.4':'1';
+      btn.style.cursor=full?'not-allowed':'pointer';
+    }
     function renderProdList(){
+      updateProdUploadBtn();
       var list=document.getElementById('bn-prod-list');
       if(!list)return;
       list.innerHTML='';

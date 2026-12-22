@@ -744,6 +744,7 @@ html[data-host="boda"] #boda-acc-body-logo > .bn-section { padding: 2px 16px 8px
 /* 1. 商品圖上傳按鈕：與 #bn-logo-drop 相同外觀 */
 html[data-host="boda"] #bn-prod-open-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 0; height: 30px; padding: 0 10px; font-size: 12px; font-weight: 700; line-height: 1; letter-spacing: .2px; background: #FFFFFF; border: 1px dashed #357872; border-radius: 6px; color: #357872; cursor: pointer; }
 html[data-host="boda"] #bn-prod-open-btn:hover { background: #E6F2F0; border-color: #2C6660; color: #2C6660; }
+html[data-host="boda"] #bn-prod-open-btn:disabled, html[data-host="boda"] #bn-prod-open-btn:disabled:hover { background: #FFFFFF; border-color: #357872; color: #357872; }  /* 商品圖滿 3 張鎖住（比照代言人照） */
 html[data-host="boda"] #boda-acc-body-product > .bn-section { padding: 2px 16px 8px; }
 /* 2. 影子鈕：與同列「編輯」「移除」一致（蓋過影子開啟時的 inline 藍字；開／關狀態仍在 title 提示） */
 html[data-host="boda"] .bn-prod-item button[title^="編輯影子"] { color: #7A8A86 !important; }

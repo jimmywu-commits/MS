@@ -200,6 +200,8 @@
   function relabelProductButton() {
     var b = document.getElementById('bn-prod-open-btn');
     if (b && String(b.textContent || '').trim() === '＋ 上傳商品圖') b.textContent = '＋ 點擊上傳商品圖';
+    /* 商品圖滿 3 張時按鈕暫時顯示「已達上限」，原文字記在 data-bn-label，移除商品後還原；這裡一併改成新文字 */
+    if (b && b.dataset.bnLabel === '＋ 上傳商品圖') b.dataset.bnLabel = '＋ 點擊上傳商品圖';
   }
 
   /* ── UI-005-E：人物圖區塊 ──

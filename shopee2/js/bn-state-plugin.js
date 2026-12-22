@@ -1334,38 +1334,44 @@
 
            這裡也要清掉 BODA 共用的文字／背景色鍵值；它們不以 bn 開頭，
            若不清除，頁面 reload 後仍會把舊文案或舊背景色重新套回來。 */
-        var preservedLayoutKey = 'bn-layouts';
-        var preservedExternalKeys = {};
-        BnStore.local.keys().forEach(function(k){
-          var isBnState = k.indexOf('bn') === 0 && k !== preservedLayoutKey && !preservedExternalKeys[k];
-          var isSharedBnInput = k === 'wo_shared_exposure_text_v1' || k === 'wo_shared_canvas_bg_v1';
-          if(isBnState || isSharedBnInput){
-            try{ BnStore.local.remove(k); }catch(_){ }
-          }
-        });
-
-        /* 版位掛標／蝦皮 LOGO 的網址探測只存在 分頁暫存，
-           不是編輯內容，但清除暫存時一併清掉，確保本分頁也是真正乾淨。 */
-        try{
-          BnStore.session.keys().forEach(function(k){
-            if(k.indexOf('bn') === 0) BnStore.session.remove(k);
-          });
-        }catch(_){ }
-
-        /* 保留版位 id／檔名／尺寸／啟用狀態，僅清掉使用者勾選結果，
-           讓畫面回到初次載入時的預設勾選規則。 */
-        try{
-          var rawLayouts = BnStore.local.get(preservedLayoutKey);
-          if(rawLayouts){
-            var savedLayouts = JSON.parse(rawLayouts);
-            if(Array.isArray(savedLayouts)){
-              savedLayouts.forEach(function(layout){
-                if(layout && Object.prototype.hasOwnProperty.call(layout,'checked')) delete layout.checked;
-              });
-              BnStore.local.set(preservedLayoutKey, JSON.stringify(savedLayouts));
+        /* 本機暫存鍵值：現在清一次，重新整理前再清一次。下面重設文字時觸發的 input 事件與配色同步
+           （applyAutoTextPalette → rememberCurrentColorState → setAuthoritativeCanvasBg）
+           會把「當下」的底色寫回 wo_shared_canvas_bg_v1，只清一次的話重載後舊背景色又會套回來。 */
+        function clearToolKeys(){
+          var preservedLayoutKey = 'bn-layouts';
+          var preservedExternalKeys = {};
+          BnStore.local.keys().forEach(function(k){
+            var isBnState = k.indexOf('bn') === 0 && k !== preservedLayoutKey && !preservedExternalKeys[k];
+            var isSharedBnInput = k === 'wo_shared_exposure_text_v1' || k === 'wo_shared_canvas_bg_v1';
+            if(isBnState || isSharedBnInput){
+              try{ BnStore.local.remove(k); }catch(_){ }
             }
-          }
-        }catch(_){ }
+          });
+
+          /* 版位掛標／蝦皮 LOGO 的網址探測只存在 分頁暫存，
+             不是編輯內容，但清除暫存時一併清掉，確保本分頁也是真正乾淨。 */
+          try{
+            BnStore.session.keys().forEach(function(k){
+              if(k.indexOf('bn') === 0) BnStore.session.remove(k);
+            });
+          }catch(_){ }
+
+          /* 保留版位 id／檔名／尺寸／啟用狀態，僅清掉使用者勾選結果，
+             讓畫面回到初次載入時的預設勾選規則。 */
+          try{
+            var rawLayouts = BnStore.local.get(preservedLayoutKey);
+            if(rawLayouts){
+              var savedLayouts = JSON.parse(rawLayouts);
+              if(Array.isArray(savedLayouts)){
+                savedLayouts.forEach(function(layout){
+                  if(layout && Object.prototype.hasOwnProperty.call(layout,'checked')) delete layout.checked;
+                });
+                BnStore.local.set(preservedLayoutKey, JSON.stringify(savedLayouts));
+              }
+            }
+          }catch(_){ }
+        }
+        clearToolKeys();
 
         Promise.resolve(idbClearState()).catch(function(e){ console.warn('[BNState] 大型暫存 clear 失敗', e); })
           .then(function(){
@@ -1377,6 +1383,7 @@
                還是清除前那份還留在記憶體裡的舊資料，重新上傳背景圖之類的
                操作也會沿用那份舊資料，跟「清除、回到預設值」的預期不符。
                重新整理頁面才能保證是真正乾淨的初始狀態。 */
+            clearToolKeys();
             location.reload();
           });
 
