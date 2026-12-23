@@ -19,7 +19,9 @@
   if(window._bnGroundShadow) return;
 
   var ENGINE_SRC = 'js/shadow-plugin.js';
-  var DEFAULT = { enabled:true, angle:'left', offsetX:0, offsetY:0, scaleX:1, scaleY:1, color:'#5a5a5a' };
+  /* colorManual：使用者在影子視窗親手選過顏色。為 true 時，換背景、全體自動換色
+     都不可改掉這件商品的影子色；只有按「恢復吸背景色」才回到系統依背景決定。 */
+  var DEFAULT = { enabled:true, angle:'left', offsetX:0, offsetY:0, scaleX:1, scaleY:1, color:'#5a5a5a', colorManual:false };
   var ANGLES = [{v:'left',label:'左'},{v:'top',label:'中'},{v:'right',label:'右'}];
 
   var css = [
@@ -44,6 +46,9 @@
     '.bn-shadow-toggle{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#e6e8ef;cursor:pointer}',
     '.bn-shadow-row{display:flex;align-items:center;gap:8px}',
     '.bn-shadow-row input[type=color]{width:36px;height:26px;padding:0;border:1px solid #30363d;border-radius:5px;background:transparent;cursor:pointer}',
+    '.bn-shadow-hex{font:11px/1.3 ui-monospace,Consolas,monospace;min-width:56px}',
+    '.bn-shadow-row .bn-shadow-auto{margin-left:auto;padding:4px 8px;font-size:11px;white-space:nowrap}',
+    '.bn-shadow-color-group label b.manual{color:#f0883e}',
     '.bn-shadow-hint{font-size:10px;color:#6e7681;line-height:1.5}',
     '.bn-shadow-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid #252b3d}',
     '.bn-shadow-foot .r{display:flex;gap:8px}',
@@ -92,7 +97,21 @@
     c.offsetY = clamp(Number(c.offsetY)||0, -0.5, 0.5);
     c.scaleX = clamp(Number(c.scaleX)||1, 0.3, 2.5);
     c.scaleY = clamp(Number(c.scaleY)||1, 0.3, 2.5);
+    c.color = /^#[0-9a-f]{6}$/i.test(String(c.color||'')) ? String(c.color).toLowerCase() : '#5a5a5a';
+    c.colorManual = !!c.colorManual;
     return c;
+  }
+  /* 系統（依背景）影子色：嵌在 BODA 時問父頁目前背景算出的顏色；
+     其餘情況用 DEFAULT.color（父頁每次換底都會同步更新它）。 */
+  function autoShadowColor(){
+    try{
+      if(window.parent && window.parent !== window &&
+         typeof window.parent._bodaGetExposureShadowColorSetting === 'function'){
+        var s = window.parent._bodaGetExposureShadowColorSetting();
+        if(s && /^#[0-9a-f]{6}$/i.test(String(s.color||''))) return String(s.color).toLowerCase();
+      }
+    }catch(_){}
+    return /^#[0-9a-f]{6}$/i.test(String(DEFAULT.color||'')) ? String(DEFAULT.color).toLowerCase() : '#5a5a5a';
   }
   function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
 
@@ -289,7 +308,7 @@
       '      <div><label>陰影上下位移 <b data-role="offsetYVal"></b></label><input type="range" data-role="offsetY" min="-30" max="30" step="1"></div>',
       '      <div><label>陰影寬度 <b data-role="scaleXVal"></b></label><input type="range" data-role="scaleX" min="50" max="200" step="5"></div>',
       '      <div><label>陰影長度 <b data-role="scaleYVal"></b></label><input type="range" data-role="scaleY" min="50" max="200" step="5"></div>',
-      '      <div><label>陰影顏色</label><div class="bn-shadow-row"><input type="color" data-role="color"><span data-role="colorVal"></span></div></div>',
+      '      <div class="bn-shadow-color-group"><label>陰影顏色 <b data-role="colorMode"></b></label><div class="bn-shadow-row"><input type="color" data-role="color" title="點選換色；手動選過後，換背景也不會改掉"><span class="bn-shadow-hex" data-role="colorVal"></span><button type="button" class="bn-shadow-btn bn-shadow-auto" data-act="autoColor" title="清除手動顏色，重新依背景色規則自動決定">恢復吸背景色</button></div></div>',
       '      <div><label>預覽背景色（僅預覽用）</label><div class="bn-shadow-row"><input type="color" data-role="bg" value="#e8e4df"></div></div>',
       '      <div class="bn-shadow-hint">「中」角度只保留貼地的接地陰影，左右/上下位移與寬度長度對「中」無效。陰影會合成進商品圖，版位上與下載結果一致。</div>',
       '    </div>',
@@ -301,7 +320,7 @@
       '</div>'
     ].join('');
     document.body.appendChild(modal);
-    ['preview','canvas','enabled','angle','offsetX','offsetY','scaleX','scaleY','color','bg','offsetXVal','offsetYVal','scaleXVal','scaleYVal','colorVal'].forEach(function(k){
+    ['preview','canvas','enabled','angle','offsetX','offsetY','scaleX','scaleY','color','bg','offsetXVal','offsetYVal','scaleXVal','scaleYVal','colorVal','colorMode'].forEach(function(k){
       ui[k] = modal.querySelector('[data-role="'+k+'"]');
     });
     ANGLES.forEach(function(a){
@@ -312,13 +331,14 @@
     ui.enabled.addEventListener('change', function(){ state.cfg.enabled = ui.enabled.checked; syncUI(); schedulePreview(); });
     ['offsetX','offsetY'].forEach(function(k){ ui[k].addEventListener('input', function(){ state.cfg[k] = Number(ui[k].value)/100; syncUI(); schedulePreview(); }); });
     ['scaleX','scaleY'].forEach(function(k){ ui[k].addEventListener('input', function(){ state.cfg[k] = Number(ui[k].value)/100; syncUI(); schedulePreview(); }); });
-    ui.color.addEventListener('input', function(){ state.cfg.color = ui.color.value; syncUI(); schedulePreview(); });
+    ui.color.addEventListener('input', function(){ state.cfg.color = ui.color.value.toLowerCase(); state.cfg.colorManual = true; syncUI(); schedulePreview(); });
     ui.bg.addEventListener('input', function(){ ui.preview.style.backgroundColor = ui.bg.value; });
     modal.addEventListener('click', function(e){
       var act = e.target && e.target.getAttribute && e.target.getAttribute('data-act');
       if(e.target === modal){ close(); return; }
       if(act === 'cancel') close();
-      else if(act === 'reset'){ state.cfg = normCfg(DEFAULT); syncUI(); schedulePreview(); }
+      else if(act === 'reset'){ state.cfg = normCfg(DEFAULT); state.cfg.color = autoShadowColor(); state.cfg.colorManual = false; syncUI(); schedulePreview(); }
+      else if(act === 'autoColor'){ state.cfg.color = autoShadowColor(); state.cfg.colorManual = false; syncUI(); schedulePreview(); }
       else if(act === 'apply') apply();
     });
     document.addEventListener('keydown', function(e){ if(e.key === 'Escape' && modal.classList.contains('show')) close(); });
@@ -335,8 +355,12 @@
     ui.offsetY.value = Math.round(c.offsetY*100); ui.offsetYVal.textContent = Math.round(c.offsetY*100) + '%';
     ui.scaleX.value = Math.round(c.scaleX*100); ui.scaleXVal.textContent = Math.round(c.scaleX*100) + '%';
     ui.scaleY.value = Math.round(c.scaleY*100); ui.scaleYVal.textContent = Math.round(c.scaleY*100) + '%';
-    ui.color.value = c.color; ui.colorVal.textContent = c.color;
+    ui.color.value = c.color; ui.colorVal.textContent = String(c.color).toUpperCase();
+    ui.colorMode.textContent = c.colorManual ? '手動指定（換背景不會改）' : '依背景自動';
+    ui.colorMode.classList.toggle('manual', !!c.colorManual);
     var dis = !c.enabled;
+    var autoBtn = modal.querySelector('[data-act="autoColor"]');
+    if(autoBtn) autoBtn.disabled = dis || !c.colorManual;
     [ui.offsetX, ui.offsetY, ui.scaleX, ui.scaleY, ui.color].forEach(function(el){ el.disabled = dis; });
     Array.prototype.forEach.call(ui.angle.children, function(b){ b.disabled = dis; });
   }

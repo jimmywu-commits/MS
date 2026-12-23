@@ -259,7 +259,7 @@
       if(cached && cached.baseSrc === baseSrc) return cached.promise;
       var entry = {baseSrc:baseSrc};
       entry.promise = Promise.resolve(window._bnGroundShadow ? null :
-        loadScriptOnce('js/bn-shadow-plugin.js?v=20261113-solid-body')).then(function(){
+        loadScriptOnce('js/bn-shadow-plugin.js?v=20261223-manualcolor')).then(function(){
         var draft = {src:baseSrc, baseSrc:baseSrc, ratio:ratio, meta:{rotate:0, baseSrc:baseSrc}};
         return window._bnGroundShadow.applyToProduct(draft, {enabled:false}).then(function(){
           return {src:draft.src, ratio:draft.ratio, productRect:draft.meta.productRect,
@@ -1656,7 +1656,7 @@
       if(!slot){ if(done) done(); return Promise.resolve(); }
       var keepScale = !(opts && opts.keepScale === false);
       if(!window._bnGroundShadow){
-        return loadScriptOnce('js/bn-shadow-plugin.js?v=20261113-solid-body').then(function(){ return setEndorserRotation(slotKey, deg, done, opts); })['catch'](function(){
+        return loadScriptOnce('js/bn-shadow-plugin.js?v=20261223-manualcolor').then(function(){ return setEndorserRotation(slotKey, deg, done, opts); })['catch'](function(){
           BnDialog.alert('bn-shadow-plugin.js 載入失敗');
           if(done) done();
         });
@@ -3537,7 +3537,7 @@
            baseSrc 保留去背/裁切後的原圖，src 換成「原圖＋影子」。 */
         if(!item.fromExisting && !window._bnGroundShadow){
           /* 影子外掛按需載入：還沒載入就先載，不然新商品沒有影子也沒有商品本體範圍 */
-          try{ await loadScriptOnce('js/bn-shadow-plugin.js?v=20261113-solid-body'); }catch(err){ console.warn('[bn-editor] 影子外掛載入失敗', err); }
+          try{ await loadScriptOnce('js/bn-shadow-plugin.js?v=20261223-manualcolor'); }catch(err){ console.warn('[bn-editor] 影子外掛載入失敗', err); }
         }
         if(!item.fromExisting && window._bnGroundShadow){
           try{
@@ -3902,7 +3902,7 @@
       /* 影子外掛是按需載入的：工單商品進來時若還沒載入，以前就直接用 BODA 傳來的圖（已烘活動頁影子），
          也沒有 productRect，選取框／移動範圍會變成整張圖（連影子、留白一起框）。先載入再處理。 */
       var shadowReady = replaceProducts && !window._bnGroundShadow
-        ? loadScriptOnce('js/bn-shadow-plugin.js?v=20261113-solid-body')['catch'](function(err){ console.warn('[bn-editor] 影子外掛載入失敗', err); })
+        ? loadScriptOnce('js/bn-shadow-plugin.js?v=20261223-manualcolor')['catch'](function(err){ console.warn('[bn-editor] 影子外掛載入失敗', err); })
         : Promise.resolve();
       var productJobs = replaceProducts ? shadowReady.then(function(){ return Promise.all(products.map(function(item){
         return workorderAssetRatio(item.src).then(function(ratio){
@@ -4046,7 +4046,7 @@
       var p=window._bnProducts.find(function(x){return x.id===pid;});
       if(!p)return;
       if(!window._bnGroundShadow){
-        loadScriptOnce('js/bn-shadow-plugin.js?v=20261113-solid-body').then(function(){ openGroundShadowEditor(pid); })['catch'](function(){ BnDialog.alert('bn-shadow-plugin.js 載入失敗'); });
+        loadScriptOnce('js/bn-shadow-plugin.js?v=20261223-manualcolor').then(function(){ openGroundShadowEditor(pid); })['catch'](function(){ BnDialog.alert('bn-shadow-plugin.js 載入失敗'); });
         return;
       }
       window._bnGroundShadow.openEditor(p, function(){
@@ -4068,7 +4068,7 @@
       var p=window._bnProducts.find(function(x){return x.id===pid;});
       if(!p){ if(done) done(); return Promise.resolve(); }
       if(!window._bnGroundShadow){
-        var loadJob = loadScriptOnce('js/bn-shadow-plugin.js?v=20261113-solid-body').then(function(){ return setProductRotation(pid, deg, done, rotationAnchorMode); })['catch'](function(){
+        var loadJob = loadScriptOnce('js/bn-shadow-plugin.js?v=20261223-manualcolor').then(function(){ return setProductRotation(pid, deg, done, rotationAnchorMode); })['catch'](function(){
           BnDialog.alert('bn-shadow-plugin.js 載入失敗');
           if(done) done();
         });

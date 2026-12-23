@@ -1212,8 +1212,11 @@
   /* 只替換 color；enabled、角度、位移、寬度、長度與旋轉一律沿用單品設定。 */
   function bodaShadowConfigForProduct(product, color, shadowApi) {
     var existing = product && product.meta && product.meta.groundShadow;
+    /* 單品手動指定的影子色（colorManual）一律保留，全域／背景自動都不覆蓋。 */
+    var manualColor = existing && existing.colorManual ? normalizeBodaShadowColor(existing.color) : '';
     var cfg = Object.assign({}, shadowApi && shadowApi.DEFAULT || {}, existing || {}, {
-      color: normalizeBodaShadowColor(color) || '#5a5a5a'
+      color: manualColor || normalizeBodaShadowColor(color) || '#5a5a5a',
+      colorManual: !!manualColor
     });
     return shadowApi && typeof shadowApi.normalize === 'function' ? shadowApi.normalize(cfg) : cfg;
   }
@@ -1257,6 +1260,7 @@
       job = job.then(function () {
         var meta = product.meta || {};
         var existing = meta.groundShadow;
+        if (existing && existing.colorManual) return; /* 單品手動色不受全域換色影響 */
         var cfg = bodaShadowConfigForProduct(product, color, shadowApi);
         if (existing && existing.enabled === false) {
           product.meta = meta;
@@ -1350,17 +1354,13 @@
   }
   window._bnRefreshGlobalShadowColorTool = refreshBodaShadowTool;
 
+  /* 單品影子視窗的「陰影顏色」欄恢復顯示：未手動時跟隨左側全體設定／背景自動，
+     在這裡改色就變成該商品的手動色（colorManual），旁邊「恢復吸背景色」可解除。 */
   function hidePerProductShadowColor() {
-    var input = document.querySelector('#bn-shadow-modal input[data-role="color"]');
-    var group = input && input.parentElement && input.parentElement.parentElement;
-    if (group && group.parentElement && group.parentElement.classList.contains('bn-shadow-ctrl')) {
-      group.style.display = 'none';
-      group.setAttribute('aria-hidden', 'true');
-    }
     var hint = document.querySelector('#bn-shadow-modal .bn-shadow-hint');
     if (hint && !hint.dataset.bodaGlobalColorNote) {
       hint.dataset.bodaGlobalColorNote = '1';
-      hint.textContent += ' 影子顏色請回左側「全體商品影子顏色」一次設定。';
+      hint.textContent += ' 影子顏色未手動指定時，跟隨左側「全體商品影子顏色」或背景自動。';
     }
   }
   function installBodaShadowEditorGuard() {
@@ -1412,8 +1412,7 @@
         '#boda-global-shadow-tool .bgs-actions{display:flex;justify-content:flex-end;gap:5px;margin-top:6px}',
         '#boda-global-shadow-tool .bgs-apply{background:var(--accent,#1f6feb);border-color:var(--accent,#1f6feb);color:#fff}',
         '#boda-global-shadow-tool .bgs-status{margin-top:6px;color:var(--text3,#8b949e);font-size:9.5px;line-height:1.45}',
-        '#boda-global-shadow-tool.is-busy{opacity:.72}',
-        '#bn-shadow-modal .bn-shadow-ctrl>div:has(input[data-role="color"]){display:none!important}'
+        '#boda-global-shadow-tool.is-busy{opacity:.72}'
       ].join('\n');
       document.head.appendChild(style);
     }

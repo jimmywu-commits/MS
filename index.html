@@ -14544,6 +14544,9 @@ function applyExposureShadowBackgroundOnce(background) {
     /* 明確關閉影子的商品維持關閉；舊資料沒有設定時，只有保留原圖 baseSrc 才安全補上預設影子。 */
     if (existing && existing.enabled === false) return;
     if (!existing && !(product.baseSrc || meta.baseSrc)) return;
+    /* 使用者在單品影子視窗親手選過顏色：換背景、全體自動都不可蓋掉，
+       只有該視窗的「恢復吸背景色」會清掉 colorManual 回到這裡的規則。 */
+    if (existing && existing.colorManual) return;
     var cfg = Object.assign({}, shadowApi.DEFAULT || {}, existing || {});
     if (cfg.enabled === false) return;
     var currentColor = String(cfg.color || '').toLowerCase();

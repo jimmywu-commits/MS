@@ -24,8 +24,12 @@ assert.match(plugin, /id="boda-global-shadow-apply">套用全部/,
   '全域色票必須提供一次套用全部商品的按鈕');
 assert.match(plugin, /id="boda-global-shadow-auto">依背景自動/,
   '全域色票必須可清除固定色並回到背景自動');
-assert.match(plugin, /#bn-shadow-modal \.bn-shadow-ctrl>div:has\(input\[data-role="color"\]\)\{display:none!important\}/,
-  '單品影子視窗不可再顯示顏色欄');
+assert.doesNotMatch(plugin, /bn-shadow-ctrl>div:has\(input\[data-role="color"\]\)\{display:none/,
+  '單品影子視窗的顏色欄必須可見（手動色＋恢復吸背景色）');
+assert.match(plugin, /existing\.colorManual/,
+  '全域換色必須保留單品手動色');
+assert.match(host, /existing\.colorManual\) return;/,
+  '背景自動換色必須略過單品手動色');
 assert.match(plugin, /originalOpen\.call\(shadowApi, product, onApplied\)[\s\S]*?finally[\s\S]*?previousShadow/,
   '單品編輯器開啟時只暫借全域色，取消不可偷改商品狀態');
 assert.match(plugin, /type:\s*'bn-product-update-image'[\s\S]*?preserveFrame:\s*true/,
