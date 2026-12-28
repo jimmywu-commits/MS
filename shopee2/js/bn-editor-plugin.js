@@ -721,6 +721,28 @@
     }
     /* BODA 依工單總覽勾選版位後（整類勾選），要再依目前的 LOGO 自動挑方／橫／無 LOGO 版。 */
     window._bnSyncLogoLayoutSelection = syncLogoLayoutSelection;
+    /* 2026-12-23（反饋）：首頁LOGO牆／Campaign Card／AR LOGO 的 LOGO 位置回報，
+       原本只靠 markStateDirty() → 250ms debounce → 非同步寫 IndexedDB／localStorage。
+       使用者拖完 LOGO 立刻按重新整理，瀏覽器可能在這段空窗期就把分頁砍了，
+       這次拖曳就沒機會存進暫存，重整後看到位置被打回上一次成功存檔的舊值
+       （甚至是從沒存過、直接退回預設置中）。
+       這裡在收到位置回報的「當下」同步寫一份只含位置數字的輕量存檔（BnStore.local
+       本身就是同步的 localStorage），不等 debounce；bn-state-plugin.js 載入暫存時
+       會比對這份快照跟完整存檔誰的時間戳新，用新的那份蓋回去，補上這段空窗期。
+       只能寫位置數字，絕對不能把圖片塞進來，否則失去「同步寫入要快」的意義。 */
+    var BN_LOGO_FASTSAVE_KEY = 'bn_logo_fastsave_v1';
+    function bnFastSaveLogoLayout(kind, bnid, layout){
+      if(!bnid || !layout) return;
+      try{
+        var raw = window.BnStore && window.BnStore.local ? window.BnStore.local.get(BN_LOGO_FASTSAVE_KEY) : null;
+        var data = raw ? JSON.parse(raw) : {};
+        if(!data || typeof data !== 'object') data = {};
+        if(!data[kind] || typeof data[kind] !== 'object') data[kind] = {};
+        data[kind][bnid] = layout;
+        data.ts = Date.now();
+        if(window.BnStore && window.BnStore.local) window.BnStore.local.set(BN_LOGO_FASTSAVE_KEY, JSON.stringify(data));
+      }catch(_){}
+    }
     window.addEventListener('message', function(ev){
       var d = ev.data || {};
       /* 版位被藏起來（例如在別的步驟下載暫存）時量到的位置大小是 0×0；
@@ -744,6 +766,7 @@
         var logoLayoutId = d.bnid ? String(d.bnid) : '';
         if(!logoLayoutId) return;
         window._bnLogoLayouts[logoLayoutId] = JSON.parse(JSON.stringify(d.layout));
+        bnFastSaveLogoLayout('searchicon', logoLayoutId, window._bnLogoLayouts[logoLayoutId]);
         markStateDirty();
         return;
       }
@@ -755,6 +778,7 @@
         if(!campaignLogoAsset.layoutById) campaignLogoAsset.layoutById = {};
         campaignLogoAsset.layoutById[campaignLogoLayoutId] = JSON.parse(JSON.stringify(d.layout));
         campaignLogoAsset.layout = JSON.parse(JSON.stringify(d.layout));
+        bnFastSaveLogoLayout('campaignCard', campaignLogoLayoutId, campaignLogoAsset.layoutById[campaignLogoLayoutId]);
         markStateDirty();
         return;
       }

@@ -12,6 +12,43 @@
   global.__BN_STATE_PLUGIN__ = true;
 
   var STORAGE_KEY = 'bn_editor_state_v1';
+  /* 跟 bn-editor-plugin.js 的 bnFastSaveLogoLayout 共用同一把 key：那邊每次收到
+     首頁LOGO牆／Campaign Card／AR LOGO 的位置回報就同步寫一份輕量快照，
+     這裡載入暫存時拿來補完整存檔可能沒趕上的最後一筆。 */
+  var LOGO_FASTSAVE_KEY = 'bn_logo_fastsave_v1';
+  function readLogoFastSave(){
+    try{
+      var raw = BnStore.local.get(LOGO_FASTSAVE_KEY);
+      if(!raw) return null;
+      var data = JSON.parse(raw);
+      return (data && typeof data === 'object') ? data : null;
+    }catch(e){ return null; }
+  }
+  /* 只在快照時間戳比目前要套用的完整存檔新時才蓋，而且只蓋位置數字，
+     不動其餘欄位，避免影響這次存檔原本該有的其他內容。 */
+  function applyLogoFastSaveOnto(state){
+    if(!state) return state;
+    var fast = readLogoFastSave();
+    if(!fast || !(Number(fast.ts) > Number(state.ts || 0))) return state;
+    if(fast.searchicon && typeof fast.searchicon === 'object'){
+      state.logoLayouts = state.logoLayouts || {};
+      Object.keys(fast.searchicon).forEach(function(bnid){
+        state.logoLayouts[bnid] = fast.searchicon[bnid];
+      });
+    }
+    if(fast.campaignCard && typeof fast.campaignCard === 'object' &&
+       state.campaignCardAssets && state.campaignCardAssets.logo){
+      /* 這裡只補 layoutById（各版位各自的位置），不動 logoAsset.layout——
+         那是「最後一次」的單一後備值，沒有時間排序資訊，猜錯反而會讓某個
+         版位套到不屬於它的位置，交給還原流程自己的既有規則處理就好。 */
+      var logoAsset = state.campaignCardAssets.logo;
+      logoAsset.layoutById = logoAsset.layoutById || {};
+      Object.keys(fast.campaignCard).forEach(function(bnid){
+        logoAsset.layoutById[bnid] = fast.campaignCard[bnid];
+      });
+    }
+    return state;
+  }
 
   function ready(fn){
     if(document.readyState !== 'loading') fn();
@@ -1164,20 +1201,20 @@
          只有沒有完整 state 時，才使用輕量備援，避免舊資料蓋掉新畫面。 */
       var full = getNewestState([idbState, localFull], true);
       if(full){
-        full = mergeLightIntoFull(full, localLight);
+        full = applyLogoFastSaveOnto(mergeLightIntoFull(full, localLight));
         applyState(full);
         console.log('[BNState] 完整本機暫存載入完成，來源時間:', new Date(full.ts || Date.now()).toLocaleString());
         return;
       }
       if(localLight){
-        applyState(localLight);
+        applyState(applyLogoFastSaveOnto(localLight));
         console.log('[BNState] 輕量本機暫存載入完成，來源時間:', new Date(localLight.ts || Date.now()).toLocaleString());
       }
     }).catch(function(e){
       console.warn('[BNState] 大型暫存 autoLoad 失敗，改用 本機暫存', e);
       var full = getNewestState([localFull], true);
-      if(full){ applyState(mergeLightIntoFull(full, localLight)); return; }
-      if(localLight) applyState(localLight);
+      if(full){ applyState(applyLogoFastSaveOnto(mergeLightIntoFull(full, localLight))); return; }
+      if(localLight) applyState(applyLogoFastSaveOnto(localLight));
     }).then(function(){ finishStateReady(); },function(error){ finishStateReady(); throw error; });
   }
 

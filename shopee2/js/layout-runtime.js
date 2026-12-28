@@ -1243,6 +1243,70 @@
     var img = box && box.querySelector('img');
     if(img && img._bnFit) bnLayoutProductImg(img);
   }
+  /* 2026-12-23（反饋）：商品框（= 商品本體，不含影子）永遠不能超出商品範圍。
+     ・上限：寬 ≤ 範圍寬、高 ≤ 範圍高（框比例固定，所以寬上限 = min(範圍寬, 範圍高×比例)）。
+     ・滾輪／拉角落豆豆想再放大但已到上限時，範圍框以橘紅色呼吸閃動提示。
+     ・閃動框只存在於預覽畫布（class bn-preview-only），下載截圖會濾掉，
+       所以下載結果＝畫布上的商品位置大小，不受提示框影響。
+     ・影子畫在框外，不受上限限制（依需求影子可超出）。 */
+  function bnProductMaxWidth(ratio, zw, zh){
+    var r = ratio > 0 && isFinite(ratio) ? ratio : 1;
+    return Math.max(1, Math.min(zw, zh * r));
+  }
+  function bnProductZoneDesignSize(zone){
+    var cs = window.getComputedStyle(zone);
+    return {w: parseFloat(cs.width) || zone.offsetWidth || 1, h: parseFloat(cs.height) || zone.offsetHeight || 1};
+  }
+  function bnFlashProductLimit(zone){
+    if(!zone) return;
+    if(!document.getElementById('bn-limit-flash-css')){
+      var st = document.createElement('style'); st.id = 'bn-limit-flash-css';
+      st.textContent = '.bn-limit-flash{position:absolute;pointer-events:none;box-sizing:border-box;z-index:9998;'
+        + 'border:3px solid #ff5a1f;opacity:0;}'
+        + '.bn-limit-flash.on{animation:bnLimitBreath 1.1s ease-in-out infinite;}'
+        + '.bn-limit-flash.fade{animation:bnLimitOut .35s ease-out forwards;}'
+        + '@keyframes bnLimitBreath{0%,100%{opacity:.3;box-shadow:inset 0 0 6px 0 rgba(255,90,31,.35);}'
+        + '50%{opacity:1;box-shadow:inset 0 0 22px 4px rgba(255,90,31,.75);}}'
+        + '@keyframes bnLimitOut{from{opacity:.6;}to{opacity:0;}}';
+      document.head.appendChild(st);
+    }
+    var host = zone.offsetParent || zone.parentNode; if(!host) return;
+    var fl = zone._bnLimitFlash;
+    if(!fl || fl.parentNode !== host){
+      fl = document.createElement('div');
+      fl.className = 'bn-limit-flash bn-preview-only';
+      fl.setAttribute('aria-hidden', 'true');
+      host.appendChild(fl);
+      zone._bnLimitFlash = fl;
+    }
+    fl.style.left = zone.offsetLeft + 'px'; fl.style.top = zone.offsetTop + 'px';
+    fl.style.width = zone.offsetWidth + 'px'; fl.style.height = zone.offsetHeight + 'px';
+    if(!fl.classList.contains('on')){ fl.classList.remove('fade'); fl.classList.add('on'); }
+    clearTimeout(fl._bnTimer);
+    fl._bnTimer = setTimeout(function(){
+      fl.classList.remove('on'); fl.classList.add('fade');
+      fl._bnTimer = setTimeout(function(){ fl.classList.remove('fade'); }, 400);
+    }, 800);
+  }
+  /* 載入／還原／換圖後的保險：框比範圍大（舊暫存、舊版超出的資料）一律等比縮回範圍內。 */
+  function bnEnforceProductBoxInZone(box, zone){
+    if(!box || !zone) return false;
+    var z = bnProductZoneDesignSize(zone);
+    if(!(z.w > 8) || !(z.h > 8)) return false;
+    var w = parseFloat(box.style.width), h = parseFloat(box.style.height);
+    var l = parseFloat(box.style.left) || 0, t = parseFloat(box.style.top) || 0;
+    if(!(w > 0) || !(h > 0)) return false;
+    var nw = w, nh = h;
+    if(nw > z.w + 0.5){ nh = nh * z.w / nw; nw = z.w; }
+    if(nh > z.h + 0.5){ nw = nw * z.h / nh; nh = z.h; }
+    var nl = Math.max(0, Math.min(z.w - nw, l + (w - nw) / 2));
+    var nt = Math.max(0, Math.min(z.h - nh, t + (h - nh) / 2));
+    if(Math.abs(nw - w) < 0.5 && Math.abs(nh - h) < 0.5 && Math.abs(nl - l) < 0.5 && Math.abs(nt - t) < 0.5) return false;
+    box.style.left = nl + 'px'; box.style.top = nt + 'px';
+    box.style.width = nw + 'px'; box.style.height = nh + 'px';
+    bnRelayoutProductBox(box);
+    return true;
+  }
   /* 2026-12-14：LOGO 滾輪縮放／拖曳的共用邏輯，首頁LOGO牆／AR_LOGO／Campaign Card
      跟一般方／橫單張 LOGO 版位共用同一套（設計座標、遮色裁切、跨版位同比例連動）。 */
   function _bnLogoZoneEl(){
@@ -1552,11 +1616,22 @@
         left: parseFloat(el.style.left) || 0, top: parseFloat(el.style.top) || 0,
         width: parseFloat(el.style.width) || 0, height: parseFloat(el.style.height) || 0
       };
-      if(el.classList && el.classList.contains('bn-logo-slot')){
-        var logo = el.querySelector('img.bn-logo-img'), zone = _bnLogoZoneEl();
-        if(logo && zone){
-          var zr = zone.getBoundingClientRect(), ir = logo.getBoundingClientRect();
-          var scale = _bnLogoZoneScale(zone);
+      /* 2026-12-23（修正）：滾輪縮放（_bnBindSingleLogoWheelZoom）只定寬，
+         高度交給瀏覽器依原圖比例算，img.style.height 設的是 'auto'。
+         parseFloat('auto') 會變 NaN、存成 0，被父頁「版位被藏起來量到
+         0×0」那道保護擋下來——滾輪縮放的結果因此從來沒有真正存進去，
+         重新整理後當然會跳回舊的（或預設）大小。
+         改成一律用 getBoundingClientRect() 量實際呈現的像素大小，不管
+         el 是 .bn-logo-slot 外框還是滾輪直接縮放的裸 img.bn-logo-img，
+         量到的都是真正看到的大小，不會再是 0；只有量不到（例如版位
+         被藏起來）時才退回上面用 style 字串算的舊值當保險。 */
+      var logo = (el.classList && el.classList.contains('bn-logo-slot'))
+        ? el.querySelector('img.bn-logo-img') : el;
+      var zone = _bnLogoZoneEl();
+      if(logo && zone){
+        var zr = zone.getBoundingClientRect(), ir = logo.getBoundingClientRect();
+        var scale = _bnLogoZoneScale(zone);
+        if(ir.width > 0 && ir.height > 0){
           layout = {left:(ir.left - zr.left) / scale, top:(ir.top - zr.top) / scale,
             width:ir.width / scale, height:ir.height / scale};
         }
@@ -1856,16 +1931,23 @@
           return out;
         });
       }
-      /* Search_Image2：依 logo index 分左右 zone */
+      /* Search_Image1/2/3：依 logo index 分 zone（1 張時只有一個不帶後綴的 .logo範圍）。
+         2026-12-23（修正）：原本只有 2/3 併進這條「各自放滿自己範圍」的共用邏輯，1 漏掉、
+         誤走下面給 IG方/SearchICON 用的舊版單張 contain（直接用原圖 naturalWidth/Height
+         去塞滿範圍，沒套編輯器的可視範圍），導致同一顆 LOGO 在 Image1 跟 Image2/3
+         呈現比例不一致。三個版位併入同一套，才會永遠一致。 */
       var _fname2 = decodeURIComponent(location.pathname.split('/').pop()).toLowerCase();
-      if(_fname2.indexOf('search_image2') !== -1 || _fname2.indexOf('search_image3') !== -1){
+      if(_fname2.indexOf('search_image1') !== -1 || _fname2.indexOf('search_image2') !== -1 || _fname2.indexOf('search_image3') !== -1){
         var logos2 = Array.isArray(e.data.logos) ? e.data.logos :
                      (e.data.src ? [e.data] : []);
         var _is3 = _fname2.indexOf('search_image3') !== -1;
-        /* 2logo：左/右；3logo：左/中/右 */
+        var _is2 = _fname2.indexOf('search_image2') !== -1;
+        /* 1logo：單一不帶後綴的 logo範圍；2logo：左/右；3logo：左/中/右 */
         var _zoneNames = _is3
           ? ['logo範圍_左','logo範圍_中','logo範圍_右']
-          : ['logo範圍_左','logo範圍_右'];
+          : _is2
+            ? ['logo範圍_左','logo範圍_右']
+            : ['logo範圍'];
         var _siPlaced = [];
         /* 2026-12-22（反饋）：每顆 LOGO 各自放滿自己的 LOGO 範圍（contain）。
            以前所有 LOGO 共用「最寬那顆」的縮放比例，例如 8:1 的長 LOGO 會把
@@ -1946,9 +2028,12 @@
       var isHBN = _isLeftAlign;
       /* 多張置中：logo範圍是橫條 且 不是左對齊版位 → flex 置中並排（ddcard橫、IG橫等）*/
       var isMultiCenter = !isHBN && !!_logoIsWide;
-      /* IG方/ddcard方/Search_Image/SearchICON 系列：單張 contain 置中。
+      /* IG方/ddcard方/SearchICON 系列：單張 contain 置中。
          SearchICON_LOGO、SearchICON_120 這類小圓形 ICON 版位只有一個小圖示位，
-         不管上傳幾張 LOGO，都只能放進第一張，不然多張擠在一起會裁切、看不清楚。 */
+         不管上傳幾張 LOGO，都只能放進第一張，不然多張擠在一起會裁切、看不清楚。
+         2026-12-23：Search_Image1/2/3 已經在上面併入專屬的 _siRelayoutLogos 分支
+         並 return，不會再流到這裡；這裡的 search_image 判斷留著純粹保險，不應該
+         依賴它——真正要改 Search_Image 的單張 contain 規則，請改上面那個分支。 */
       var isIGSquare = !isHBN && !isMultiCenter &&
         (fn.indexOf('方') !== -1 || fnLow.indexOf('search_image') !== -1 || fnLow.indexOf('searchicon') !== -1);
       /* ddcard：檔名含 ddcard */
@@ -1957,8 +2042,10 @@
          SBA_PC：.logo範圍只有 80×80 的小方塊（跟「方」系列一樣是單一方形徽章尺寸），
          但檔名沒有「方」字、卻含有 "sba" 會被上面的 _leftAlignNames 判成橫式並排，
          導致多張 LOGO 被硬塞進 80px 寬裡、縮到看不清楚。這裡額外用檔名歸類，讓
-         SBA_PC 和「方」系列走同一條單張置中 fit 邏輯。 */
-      var isCompactSquareLogoLayout = /^(?:sba_pc|ar_logo|search_image1logo)(\.|$)/i.test(fnLow);
+         SBA_PC 和「方」系列走同一條單張置中 fit 邏輯。
+         （search_image1logo 原本也列在這裡，2026-12-23 併入專屬分支、提前 return
+         後已經不會再流到這裡，拿掉以免誤以為 Search_Image1 還吃這條規則。） */
+      var isCompactSquareLogoLayout = /^(?:sba_pc|ar_logo)(\.|$)/i.test(fnLow);
       var isSquareLogoLayout = (fn.indexOf('方') !== -1) || isCompactSquareLogoLayout;
 
       var logos = [];
@@ -2547,6 +2634,7 @@
             if(prectU0 && prectU0.w && prectU0.h){
               var bwK = parseFloat(boxU.style.width) || boxU.offsetWidth || 1;
               boxU.style.height = (bwK * prectU0.h / prectU0.w) + 'px';
+              bnEnforceProductBoxInZone(boxU, pzoneU);
             }
             imgU.style.transform = '';
             /* 設定新圖片時，依 productRect 對齊商品本體 */
@@ -3001,6 +3089,7 @@
           boxApply.style.width = w + 'px';
           boxApply.style.height = h + 'px';
           bnRelayoutProductBox(boxApply);
+          bnEnforceProductBoxInZone(boxApply, pzoneApply);
         }
       }
       return;
@@ -3694,6 +3783,8 @@
         'z-index:'+(15-i)+';',
       ].join('');
       bnRelayoutProductBox(p.box);
+      /* 舊暫存／舊版超出商品範圍的框，一律等比縮回範圍內 */
+      bnEnforceProductBoxInZone(p.box, pzone);
     });
     /* 2026-11-16：自動排版的結果只回報「快照」（存這張自己的位置），不當成連動來源。
        懶載入的版位捲到時才自動排版，如果當成使用者拖曳，會把已排好的其他連動版位（例如 HBN）擠偏。 */
@@ -4045,6 +4136,10 @@
         var delta=Math.abs(dx)>Math.abs(dy)?dx*sX:dy*sY*r;
         var w=Math.max(40,drag.w+delta),bh=w/r;
         if(bh<30){bh=30;w=bh*r;}
+        /* 硬上限：商品框不可超出商品範圍；想再放大時範圍框橘紅呼吸提示 */
+        var limW=bnProductMaxWidth(r,drag.zw,drag.zh);
+        if(w>limW-0.5 && delta>0) bnFlashProductLimit(zone);
+        if(w>limW){w=limW;bh=w/r;}
         var l=drag.l,t=drag.t;
         if(c.includes('w')) l=drag.l+(drag.w-w);
         if(c.includes('n')) t=drag.t+(drag.h-bh);
@@ -4075,8 +4170,11 @@
       e.preventDefault();
       var zr=zone.getBoundingClientRect(),br=box.getBoundingClientRect();
       var sc=e.deltaY<0?1.08:.93,r=parseFloat(box.dataset.ratio)||1;
-      var w=Math.max(40,Math.min(br.width*sc,zr.width*.95)),bh=w/r;
-      if(bh<30){bh=30;w=bh*r;} if(bh>zr.height*.95){bh=zr.height*.95;w=bh*r;}
+      /* 硬上限：寬高都不超出商品範圍（比例固定）；已在上限還想放大 → 範圍框橘紅呼吸 */
+      var limW=bnProductMaxWidth(r,zr.width,zr.height);
+      if(e.deltaY<0 && br.width*sc>limW-0.5) bnFlashProductLimit(zone);
+      var w=Math.max(40,Math.min(br.width*sc,limW)),bh=w/r;
+      if(bh<30){bh=30;w=bh*r;} if(w>limW){w=limW;bh=w/r;}
       var cx=(br.left-zr.left)+br.width/2,cy=(br.top-zr.top)+br.height/2;
       box.dataset.manualLayout = '1';
       box.style.left=Math.max(0,Math.min(cx-w/2,zr.width-w))+'px';
