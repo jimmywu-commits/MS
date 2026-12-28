@@ -4652,6 +4652,7 @@
         {keys:['coin_pagebn','coinpagebn'], kb:244, keepSize:false, mustMeetLimit:true},
         {keys:['dd card','ddcard','dd card','dd-card'], kb:245, keepSize:true},
         {keys:['hbn'], kb:145, keepSize:true},
+        {keys:['活動總覽'], kb:145, keepSize:true},
         {keys:['fb','facebook'], kb:450, keepSize:true},
         {keys:['ig','instagram'], kb:450, keepSize:true},
         {keys:['scbn'], kb:60, keepSize:true},
