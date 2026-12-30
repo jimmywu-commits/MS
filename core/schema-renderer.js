@@ -251,6 +251,15 @@
     var raw = key && data ? String(data[key] == null ? '' : data[key]) : '';
     return raw.split(',').every(function (part) { return !String(part).trim(); });
   }
+  /* 副區 E-1-1：促標文字被刪光（欄位是空白字串）時，LOGO 改置中在整條促標底色上（底色 left 12、width 575）；
+     補回文字後回到原位。從沒填過（欄位不存在）時仍顯示預設「促標文案」，位置不變。 */
+  function e11NoPromo(layer, data, fieldPrefix, opts) {
+    if (!/^subarea_E_1_1$/i.test(String((opts && opts._schemaId) || ''))) return false;
+    if (!layer || layer.id !== 'logoBg') return false;
+    var key = resolveFieldKey({ field: 'promo' }, fieldPrefix);
+    if (!key || !data || data[key] == null) return false;
+    return String(data[key]).replace(/<[^>]*>/g, '').trim() === '';
+  }
   function msbnProductFillLayer(layer, data, fieldPrefix, opts) {
     if (!layer || layer.type !== 'image' || !data || !msbnProductFillEligible(opts && opts._schemaId, layer.field)) return layer;
     var m = /^productImg([0-9]*)$/i.exec(String(layer.field || ''));
@@ -1430,6 +1439,12 @@
         layer = Object.assign({}, layer, { _noPlate: true });
       }
     }
+    if (e11NoPromo(layer, data, fieldPrefix, opts)) {
+      var e11W = Number(layer.width) || 142;
+      var e11Left = 12 + (575 - e11W) / 2;
+      layer = Object.assign({}, layer, { left: e11Left });
+      left = e11Left;
+    }
 
     /* 2026-12-14：MSBN／副區圓標文字刪光時，底色不畫出來，但圖層本身仍要保留
        （改成下面 circle 分支畫一個不接收點擊的「幽靈圓」，標上本來該顯示的顏色），
@@ -2398,6 +2413,7 @@
     var cfgTop = Number(cfg.top || 0);
     var trailingHeight = Math.max(0, Number(schema.height) - (cfgTop + Number(cfg.height)));
     var totalHeight = fixedRowHeight ? cfgTop + dynamicHeight + trailingHeight : Number(schema.height);
+    var mergeInfo = dynamicMergeOf(cfg, byField, data, activeRows, opts);
     var shadeLayers = layers.filter(function (layer) {
       return layer.type === 'rect' && layer.opacity != null &&
         layer.width != null && Math.abs(Number(layer.width) - (Number(schema.width) - 40)) < 0.5 &&
@@ -2416,8 +2432,99 @@
       dynamicHeight: dynamicHeight,
       totalHeight: totalHeight,
       fixedRowHeight: fixedRowHeight,
-      shadeLayers: shadeLayers
+      shadeLayers: shadeLayers,
+      merge: mergeInfo
     };
+  }
+  /* 表格式 D 版位的「合併欄位」：某一格留空、而且上面那格有字時，兩格併成一大格——
+     中間的橫線只在這一欄消失，文字在合併後的高度裡置中（可放兩行）；補上文字後線條自動回來。
+     整列都沒填的列（例如剛按＋新增的空白列）不合併，維持原本的格線與＋按鈕。
+     只在編輯／預覽畫布生效（維修畫布會顯示示意字，不合併）。 */
+  function dynamicMergeOf(cfg, byField, data, activeRows, opts) {
+    var gl = cfg && cfg.gridLines;
+    if (!gl || !(opts && opts.emptyFieldButtons)) return null;
+    var left = Number(gl.left != null ? gl.left : 20);
+    var width = Number(gl.width != null ? gl.width : 1160);
+    var divs = (Array.isArray(gl.verticalDividers) ? gl.verticalDividers : [gl.itemDivider, gl.contentDivider])
+      .filter(function (v) { return v != null && isFinite(Number(v)); })
+      .map(Number).sort(function (a, b) { return a - b; });
+    var bounds = [left].concat(divs, [left + width]);
+    var colCount = bounds.length - 1;
+    function colOf(layer) {
+      var cx = Number(layer.left || 0) + Number(layer.width || 0) / 2;
+      for (var i = 0; i < colCount; i++) if (cx < bounds[i + 1]) return i;
+      return colCount - 1;
+    }
+    function filled(key) {
+      var value = data && data[key];
+      if (value == null || String(value).trim() === '') return false;
+      var layer = byField[key];
+      var def = layer && layer.default;
+      return def == null || String(value).trim() !== String(def).trim();
+    }
+    var rows = activeRows.map(function (rowIndex) {
+      var cells = {};
+      var any = false;
+      ((cfg.rows || [])[rowIndex] || []).forEach(function (key) {
+        var layer = byField[key];
+        if (!layer) return;
+        var isFilled = filled(key);
+        cells[colOf(layer)] = { key: key, filled: isFilled };
+        if (isFilled) any = true;
+      });
+      return { cells: cells, any: any };
+    });
+    var spans = {};
+    var mergedAway = {};
+    var hidden = {};
+    for (var c = 0; c < colCount; c++) {
+      var startKey = null;
+      for (var a = 0; a < rows.length; a++) {
+        var cell = rows[a].cells[c];
+        if (!cell) { startKey = null; continue; }
+        if (cell.filled) { startKey = cell.key; spans[startKey] = 1; }
+        else if (!rows[a].any) { startKey = null; }
+        else if (startKey) {
+          spans[startKey] += 1;
+          mergedAway[cell.key] = startKey;
+          (hidden[a] = hidden[a] || {})[c] = true;
+        }
+      }
+    }
+    /* 項目欄併成一大格時，整條橫線（內文欄也是）一起消失：看起來是一個大格，
+       項目文字置中，右邊的內文各自維持原本的行（兩行文案）。 */
+    Object.keys(hidden).forEach(function (rowKey) {
+      var itemMerged = Object.keys(hidden[rowKey]).some(function (colKey) {
+        var cell = rows[Number(rowKey)].cells[colKey];
+        return cell && /^itemText/i.test(String(cell.key));
+      });
+      if (itemMerged) for (var cc = 0; cc < colCount; cc++) hidden[rowKey][cc] = true;
+    });
+    /* 項目欄合併成一大格時，右邊同一組的內文文字靠近成「一格多行」：
+       收集每一組連續列（橫線整條消失的），並標出每個文字在組內是第幾行。 */
+    var stack = {};
+    var a2 = 0;
+    while (a2 < rows.length) {
+      var groupEnd = a2;
+      while (groupEnd + 1 < rows.length && hidden[groupEnd + 1] && hidden[groupEnd + 1][0] !== undefined &&
+             Object.keys(hidden[groupEnd + 1]).length === colCount) groupEnd++;
+      var groupCount = groupEnd - a2 + 1;
+      if (groupCount > 1) {
+        for (var gc = 0; gc < colCount; gc++) {
+          var colKeys = [];
+          var colAllFilled = true;
+          for (var gr = a2; gr <= groupEnd; gr++) {
+            var gcell = rows[gr].cells[gc];
+            if (!gcell || /^itemText/i.test(String(gcell.key)) || !gcell.filled) { colAllFilled = false; break; }
+            colKeys.push(gcell.key);
+          }
+          if (!colAllFilled) continue;
+          colKeys.forEach(function (key, j) { stack[key] = { j: j, k: groupCount, start: a2 }; });
+        }
+      }
+      a2 = groupEnd + 1;
+    }
+    return { bounds: bounds, spans: spans, mergedAway: mergedAway, hidden: hidden, stack: stack };
   }
   function dynamicRowSignatureOf(schema, data) {
     var layout = dynamicRowLayoutOf(schema, data);
@@ -2453,6 +2560,21 @@
         copy._dynamicRowTop = rowTop;
         copy._dynamicRowHeight = layout.rowHeight;
         copy.top = rowTop;
+        if (layout.merge && layout.merge.stack[layer.field]) {
+          /* 項目欄合併後，同組內文靠近排成多行：每行間距 = 字級 × 1.3，整體置中在合併大格裡 */
+          var st = layout.merge.stack[layer.field];
+          var stackGap = (Number(layer.fontSize) || 40) * 1.3;
+          var groupTop = Number(cfg.top) + st.start * layout.rowHeight;
+          var stackCenter = groupTop + st.k * layout.rowHeight / 2 + (st.j - (st.k - 1) / 2) * stackGap;
+          copy._dynamicRowTop = stackCenter - stackGap / 2;
+          copy._dynamicRowHeight = stackGap;
+          copy.top = copy._dynamicRowTop;
+        } else if (layout.merge) {
+          var spanCount = layout.merge.spans[layer.field];
+          if (spanCount > 1) copy._dynamicRowHeight = layout.rowHeight * spanCount;
+          /* 被併走的空格：＋按鈕要浮在合併大格上面，才點得到、補得回文字 */
+          if (layout.merge.mergedAway[layer.field]) copy.zIndex = Math.max(Number(copy.zIndex) || 0, 9000);
+        }
       }
       return copy;
     }
@@ -2515,8 +2637,24 @@
       if (divider == null) return;
       line(Number(divider) - lineWidth / 2, top, lineWidth, height);
     });
+    var merge = layout.merge;
     for (var i = 1; i < layout.activeCount; i++) {
-      line(left, top + i * layout.rowHeight - lineWidth / 2, width, lineWidth);
+      var lineY = top + i * layout.rowHeight - lineWidth / 2;
+      var hid = merge && merge.hidden[i];
+      if (!hid) { line(left, lineY, width, lineWidth); continue; }
+      /* 這條線在被合併的欄位不畫，其餘欄位連續的部分各畫一段 */
+      var b = merge.bounds;
+      var runStart = null;
+      for (var col = 0; col <= b.length - 1; col++) {
+        var isHidden = col >= b.length - 1 ? true : !!hid[col];
+        if (!isHidden) { if (runStart === null) runStart = col; continue; }
+        if (runStart !== null) {
+          var x0 = b[runStart];
+          var x1 = b[col];
+          line(x0, lineY, x1 - x0, lineWidth);
+          runStart = null;
+        }
+      }
     }
     return html;
   }

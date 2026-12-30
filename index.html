@@ -1080,7 +1080,7 @@ html,body{height:100%;background:var(--bg);color:var(--ink);
 .imp-slot.is-active.is-locked::after{
   box-shadow:inset 0 0 0 calc(3px / var(--impz,1)) var(--teal-dark),
              inset 0 0 0 calc(6px / var(--impz,1)) var(--teal-tint);}
-.imp-slot.is-active.is-locked::before{content:"已鎖定";position:absolute;right:calc(7px / var(--impz,1));top:calc(7px / var(--impz,1));z-index:10;pointer-events:none;
+.imp-slot.is-active.is-locked::before{content:"釘選此欄";position:absolute;right:calc(7px / var(--impz,1));top:calc(7px / var(--impz,1));z-index:10;pointer-events:none;
   padding:calc(3px / var(--impz,1)) calc(7px / var(--impz,1));border-radius:calc(999px / var(--impz,1));background:var(--teal-dark);color:#fff;
   font-size:calc(10px / var(--impz,1));font-weight:800;line-height:1.3;box-shadow:0 calc(1px / var(--impz,1)) calc(4px / var(--impz,1)) rgba(0,0,0,.2);}
 /* 截圖期間（.bn-export-capture）不管誰把 is-active 加回來，綠框一律不畫，成品圖才不會帶框線。 */
@@ -1287,13 +1287,13 @@ html,body{height:100%;background:var(--bg);color:var(--ink);
 #view-import .import-block-tool-head{display:flex;align-items:center;gap:6px;min-width:0;}
 #view-import .import-band-tool-col-head{align-items:center;}
 #view-import .import-card-lock{flex:0 0 auto;margin-left:auto;min-height:24px;padding:2px 8px;border:1px solid var(--teal);border-radius:999px;background:#fff;color:var(--teal-dark);font-size:10px;font-weight:800;line-height:1.2;white-space:nowrap;cursor:pointer;}
-#view-import .import-card-lock::before{content:"固定此格";}
+#view-import .import-card-lock::before{content:"釘選此欄";}
 #view-import .import-card-lock:hover{background:var(--teal-tint);}
 #view-import .import-card-lock:focus-visible{outline:2px solid #357872;outline-offset:2px;}
 #view-import .import-block-tool.is-locked > .import-block-tool-head > .import-card-lock,
 #view-import .import-band-tool-col.is-locked > .import-band-tool-col-head > .import-card-lock{border-color:var(--teal-dark);background:var(--teal-dark);color:#fff;}
 #view-import .import-block-tool.is-locked > .import-block-tool-head > .import-card-lock::before,
-#view-import .import-band-tool-col.is-locked > .import-band-tool-col-head > .import-card-lock::before{content:"🔒 已鎖定｜解除";}
+#view-import .import-band-tool-col.is-locked > .import-band-tool-col-head > .import-card-lock::before{content:"已釘選此欄";}
 /* UI-012 第十一輪（2026-11-13）：標題精簡（Accordion 計畫已取消、未實作）。隱藏「｜目前：…」動態文字（markActiveImportCol 仍照寫）與
    「圖片操作」區段標題；#import-block-tools 去掉因該標題而多餘的上分隔線與上留白。DOM、JS、鎖定、自動捲動、卡片與固定鈕不動。 */
 #view-import #import-active-col-name{display:none!important;}
@@ -2214,7 +2214,7 @@ body.tutorial-msbn #canvas-area{min-height:100vh;overflow:visible;}
           <div id="import-canvas-tools-head">
             <span id="import-canvas-tools-title">版位編輯與操作 <span id="import-active-col-name" aria-live="polite"></span></span>
             <button type="button" id="import-col-lock-toggle" aria-pressed="false" disabled>點畫布選格</button>
-            <div id="import-col-lock-hint">滑過可先預覽；點一下畫布格位就會固定，移到右側操作時不會跳到別格。</div>
+            <div id="import-col-lock-hint">滑過可先預覽；點一下畫布格位就會釘選，移到右側操作時不會跳到別格。</div>
           </div>
           <div id="import-fields-scroll"></div>
           <div class="import-tools-section-title" id="import-image-tools-title">圖片操作</div>
@@ -8037,10 +8037,10 @@ body.tutorial-msbn #canvas-area{min-height:100vh;overflow:visible;}
 <!-- 試算表、截圖、ZIP 與輸出字型依功能首次使用時才載入。 -->
 <script src="JS/dependency-loader.js?v=20261113-newboda1"></script>
 <script src="JS/render-config.js"></script>
-<script src="core/core-engine.js?v=blocks-3ec52f540c9f0281"></script>
-<script src="core/schema-renderer.js?v=20261222-badgegrow3"></script>
+<script src="core/core-engine.js?v=blocks-91aaacba91879af0"></script>
+<script src="core/schema-renderer.js?v=20261230-merge3"></script>
 <script src="shadow-module/shadow-plugin.js?v=20261019-shadow3"></script>
-<script src="JS/image-layout.js?v=20261118-fill7"></script>
+<script src="JS/image-layout.js?v=20261230-wheellock"></script>
 <script src="JS/editor-plugin.js?v=20261209-shadow-toggle"></script>
 <script src="jbp/js/logo-editor-plugin.js"></script>
 
@@ -10782,7 +10782,7 @@ function exportWorkOrderXlsx(exportOptions) {
       setStickyRangeBorder(headerRow, span.start, headerRow, span.end, stickyBorder());
 
       var intro = mergeSafe(layoutWs, iconRow, span.start, logoRow, span.start);
-      intro.value = fixedFirst ? '依等級自動套用\n不可填寫' : 'Icon與Logo\n2選1填即可';
+      intro.value = fixedFirst ? '依等級固定圖示\n文案主會場，不可填' : 'Icon與Logo\n2選1填即可';
       setStaticStyle(intro, {
         color: COLORS.black, fill: COLORS.white, horizontal: 'center', size: 8.5
       });
@@ -10802,14 +10802,14 @@ function exportWorkOrderXlsx(exportOptions) {
       setStickyInput(
         iconInput, iconRow, inputStart, iconRow, inputEnd, optional, iconPlaceholder,
         fixedFirst
-          ? '依工單總覽 B3 的等級自動套用主會場 Icon／BOD LOGO／MDD LOGO；不可填寫。'
+          ? '依工單總覽 B3 的等級自動套用圖示（BOD 今日旗艦店／MDD 品牌旗艦／其他房子），文案固定「主會場」；不可填寫。'
           : 'Icon 與 Logo 二選一。請輸入素材庫名稱，例如：房子。',
         fixedFirst
       );
       setStickyInput(
         logoInput, logoRow, inputStart, logoRow, inputEnd, optional, logoPlaceholder,
         fixedFirst
-          ? '依工單總覽 B3 的等級自動套用主會場 Icon／BOD LOGO／MDD LOGO；不可填寫。'
+          ? '依工單總覽 B3 的等級自動套用圖示（BOD 今日旗艦店／MDD 品牌旗艦／其他房子），文案固定「主會場」；不可填寫。'
           : 'Icon 與 Logo 二選一。請輸入 Logo 圖檔名，例如：三星.png。',
         fixedFirst
       );
@@ -10817,6 +10817,8 @@ function exportWorkOrderXlsx(exportOptions) {
       if (fixedFirst) {
         var bodLevelFormula = 'ISNUMBER(SEARCH("BOD",$B$3))';
         var mddLevelFormula = 'ISNUMBER(SEARCH("MDD",$B$3))';
+        /* 第 1 顆固定：BOD＝今日旗艦店(BOD LOGO)、MDD＝品牌旗艦(MDD LOGO)、其他＝房子(主會場)；文案固定「主會場」。
+           BOD／MDD 之後可在吸底工具改成「房子」，其他等級只能是房子。 */
         iconInput.value = {
           formula: 'IF(OR(' + bodLevelFormula + ',' + mddLevelFormula + '),"","主會場")',
           result: bottomFirstRule.iconResult
@@ -10866,6 +10868,12 @@ function exportWorkOrderXlsx(exportOptions) {
         '吸底文案最多 5 字；中文算 1，英數與半形符號算 0.5。'
       );
       showExportedBottomValue(textInput, exportedSlot && exportedSlot.text ? String(exportedSlot.text) : '');
+      if (fixedFirst) {
+        textInput.value = '主會場';
+        textInput.font = { name: 'Arial', size: 9, color: { argb: COLORS.staticText }, italic: false };
+        textInput.fill = solid(COLORS.gray);
+        setProtection(layoutWs, textRow, span.start, textRow, span.end - 1, true);
+      }
       textInput.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
       var textAddr = textInput.address;
       var textEmpty = isPlaceholderFormula(textAddr, thisTextPlaceholder);
@@ -13459,6 +13467,11 @@ function applyWorkbookOverviewBackground(wb) {
   }
   if (!/^#[0-9a-fA-F]{6}$/.test(workbookBg || '')) return '';
   workbookBg = workbookBg.toLowerCase();
+  /* 已匯入色票：背景以色票為準，不被新工單的背景色蓋掉 */
+  try {
+    var _palLock = typeof readImportPaletteLock === 'function' ? readImportPaletteLock() : null;
+    if (_palLock && /^#[0-9a-f]{6}$/.test(_palLock.bg || '')) workbookBg = _palLock.bg;
+  } catch (_) {}
   if (typeof importTheme === 'object' && importTheme) {
     importTheme.bg = workbookBg;
     importTheme.bgAuto = false;
@@ -19433,14 +19446,14 @@ function updateImportColLockUi(idx, activeDef, activeCol) {
     btn.disabled = !hasActive;
     btn.classList.toggle('is-locked', locked);
     btn.setAttribute('aria-pressed', locked ? 'true' : 'false');
-    btn.textContent = locked ? '🔒 已鎖定｜解除' : (hasActive ? '固定此格' : '點畫布選格');
-    btn.title = locked ? '解除固定，恢復滑過與捲動畫布時自動對應' : '固定目前格位，移動到右側操作時不會切換';
+    btn.textContent = locked ? '已釘選此欄' : (hasActive ? '釘選此欄' : '點畫布選格');
+    btn.title = locked ? '解除釘選，恢復滑過與捲動畫布時自動對應' : '釘選目前欄位，移動到右側操作時不會切換';
   }
   if (hint) {
     var name = activeDef ? String(activeDef.name || activeCol.blockId || '') : '';
     hint.textContent = locked
-      ? '已固定「' + name + '」；點畫布另一格可直接改鎖定目標，按上方按鈕可解除。'
-      : '滑過可先預覽；點一下畫布格位就會固定，移到右側操作時不會跳到別格。';
+      ? '已釘選「' + name + '」；點畫布另一格可直接改釘選目標，按上方按鈕可解除。'
+      : '滑過可先預覽；點一下畫布格位就會釘選，移到右側操作時不會跳到別格。';
   }
 }
 
@@ -21539,6 +21552,8 @@ function relinkImportPromoColorsToBackground() {
   /* CTA 字色也回到自動，跟著新的 CTA 底色重算。 */
   if (importTheme.ctaText) setImportCtaText('');
   else writeSharedCtaText('');
+  /* 匯入過色票：換底／上傳新工單後，色票鎖定的顏色要回來，不能被洗回初始自動色。 */
+  if (typeof reapplyImportPaletteLock === 'function') reapplyImportPaletteLock();
 }
 /* 交給 BNCore.renderInstance 的 opts（畫布上可直接點著改文字＋統一顏色覆寫） */
 function importRenderOpts(editable, mode, col) {
@@ -21557,7 +21572,8 @@ function importRenderOpts(editable, mode, col) {
   var linkedDefaults = importLinkedDefaultColors(colorState, sampled, sharedBg);
   /* 色碼可能被存成沒有 # 的「bbeef1」：先正規化，否則畫布 CSS 無效、色票顯示成黑色。 */
   var manualCardBg = importNormalizeHex(colorState.cardBg);
-  var sharedCardBg = limitCardBackgroundColor(manualCardBg || linkedDefaults.cardBg);
+  /* 手動輸入／色票匯入的卡片背景色，所有版位一律照原色顯示（不混白）；只有自動色才加亮。 */
+  var sharedCardBg = manualCardBg ? manualCardBg : limitCardBackgroundColor(linkedDefaults.cardBg);
   /* B-3-3 文案框底色：手動選的色號照原樣顯示（自動色才加亮），畫布與工具列色號一致。 */
   if (manualCardBg && col && /^msbn_B_3_3$/i.test(String(col.blockId || ''))) sharedCardBg = manualCardBg;
   var a23LeftCardBg = colorState.cardBgA23Left || linkedDefaults.cardBgA23Left;
@@ -22387,6 +22403,7 @@ window.addEventListener('storage', function (e) {
 });
 
 document.getElementById('btn-color-reset-all').addEventListener('click', function () {
+  try { localStorage.removeItem('ms_import_palette_lock_v1'); } catch (_) {}
   writeSnapshotTextPaletteLock('', null); /* 全部重設＝回到自動配色，不再沿用暫存檔的文字色 */
   /* 活動頁資源不管背景色（在曝光資源／取色工具調整），全部還原時背景色維持不變。 */
   var keepBg = importTheme.bg;
@@ -23312,7 +23329,7 @@ function buildImportColumnTools(col, idx, ctxName, env) {
         toolBox.innerHTML = '<div class="import-block-tool-head">' +
           (toolBand && toolBand.items.length > 1 ? '一排' + toolBand.items.length + '｜版位圖片操作（由上到下）' : (idx + 1) + '. ' + esc(def.name)) +
           /* UI-012 第十輪（2026-11-13）：單格 band 在卡片標題右側放「固定此格」（文字由 CSS 依既有 .is-locked 呈現；事件在 document capture 處理，見 bindImportCardLockButtons） */
-          (toolBand && toolBand.items.length > 1 ? '' : '<button type="button" class="import-card-lock" data-lock-col="' + idx + '" title="固定這一格：移到右側操作時不會切換；再按一次解除"></button>') +
+          (toolBand && toolBand.items.length > 1 ? '' : '<button type="button" class="import-card-lock" data-lock-col="' + idx + '" title="釘選這一欄：移到右側操作時不會切換；再按一次解除"></button>') +
           '</div>' + toolCouponSwapHtml + '<div class="import-band-tool-grid"></div>';
         actionRail.appendChild(toolBox);
         if (couponPosMap) {
@@ -23387,7 +23404,7 @@ function buildImportColumnTools(col, idx, ctxName, env) {
       toolCol.setAttribute('data-block-id', toolBlockId);
       toolCol.innerHTML = '<div class="import-band-tool-col-head"><strong>' + esc(toolPositionLabel) + '</strong><small>' + esc(def.name || '') + '</small>' +
         /* UI-012 第十輪：多格 band 在每一格欄頭右側放「固定此格」（單格 band 的欄頭已由 CSS 隱藏，按鈕放在卡片標題） */
-        (toolBand && toolBand.items.length > 1 ? '<button type="button" class="import-card-lock" data-lock-col="' + idx + '" title="固定這一格：移到右側操作時不會切換；再按一次解除"></button>' : '') +
+        (toolBand && toolBand.items.length > 1 ? '<button type="button" class="import-card-lock" data-lock-col="' + idx + '" title="釘選這一欄：移到右側操作時不會切換；再按一次解除"></button>' : '') +
         '</div>' +
         cardBgToolHtml +
         (toolGroupsHtml || '<div class="import-block-tool-empty">這個版位沒有圖片欄位。</div>');
@@ -27623,9 +27640,204 @@ function downloadPageResourceZip(files, zipFilename, folderName, progressLabel) 
     return { filename: a.download, fileCount: list.length };
   });
 }
-document.getElementById('btn-upload-snapshot').addEventListener('click', function () {
-  document.getElementById('snapshot-file-input').click();
-});
+/* ── 色票匯入（只讀顏色，不動內容；匯入後鎖住，上傳新工單也不重製） ── */
+var IMPORT_PALETTE_LOCK_KEY = 'ms_import_palette_lock_v1';
+var IMPORT_PALETTE_CSV_ALIASES = {
+  bg: ['背景', '背景色', '背景顏色', 'bg'],
+  cardBg: ['卡片背景', '卡片背景色', 'cardbg'],
+  cardBgA23Left: ['A-2-3左卡片', 'A-2-3左卡片背景色', 'cardbga23left'],
+  cardBgA23Right: ['A-2-3右卡片', 'A-2-3右卡片背景色', 'cardbga23right'],
+  promoBg: ['促標底', '促標底色', 'promobg'],
+  promoText: ['促標字', '促標字色', 'promotext'],
+  nameOnLightBg: ['品名淺底', '品名字色(淺底區)', 'nameonlightbg'],
+  nameOnDarkBg: ['品名深底', '品名字色(深底區)', 'nameondarkbg'],
+  badgeBg: ['圓標底', '圓標底色', 'badgebg'],
+  badgeText: ['圓標字', '圓標字色', 'badgetext'],
+  ctaBg: ['CTA底', 'CTA底色', 'ctabg'],
+  ctaText: ['CTA字', 'CTA字色', 'ctatext'],
+  bodyText: ['文字', '文字顏色', 'bodytext'],
+  warnText: ['警語', '警語顏色', 'warntext'],
+  itemText: ['項目字色', '項目／內文字色', '項目/內文字色', 'itemtext'],
+  /* 曝光資源文字色（主標／副標／日期／品牌），一起帶入 */
+  mainText: ['主標', '主標色', '主標文字色', 'maintext'],
+  subText: ['副標', '副標色', '副標文字色', 'subtext'],
+  dateText: ['日期', '日期色', '日期文字色', 'datetext'],
+  brandText: ['品牌', '品牌色', '品牌名', '品牌文字色', 'brandtext']
+};
+var IMPORT_PALETTE_TEXT_KEYS = ['mainText', 'subText', 'dateText', 'brandText'];
+function readImportPaletteLock() {
+  try { var v = JSON.parse(localStorage.getItem(IMPORT_PALETTE_LOCK_KEY)); return v && typeof v === 'object' ? v : null; }
+  catch (_) { return null; }
+}
+function reapplyImportPaletteLock() {
+  var lock = readImportPaletteLock();
+  if (!lock) return;
+  Object.keys(lock).forEach(function (key) {
+    var v = lock[key];
+    if (key === 'bg' || !/^#[0-9a-f]{6}$/.test(v || '')) return;
+    if (key === 'ctaBg') setImportCtaBg(v);
+    else if (key === 'ctaText') setImportCtaText(v);
+    else if (Object.prototype.hasOwnProperty.call(importTheme, key)) importTheme[key] = v;
+  });
+}
+function paletteHex(v) {
+  var m = /^#?([0-9a-fA-F]{6})$/.exec(String(v == null ? '' : v).trim());
+  return m ? ('#' + m[1]).toLowerCase() : '';
+}
+function paletteFromSnapshotJson(obj) {
+  var snap = obj && (obj.theme ? obj : (obj.snapshot || obj.data || obj));
+  var theme = snap && snap.theme;
+  var out = {};
+  if (theme && typeof theme === 'object') {
+    Object.keys(IMPORT_PALETTE_CSV_ALIASES).forEach(function (k) {
+      var h = paletteHex(theme[k]);
+      if (h) out[k] = h;
+    });
+  }
+  var bg = paletteHex(theme && theme.bg) || paletteHex(snap && snap.canvasBg);
+  if (bg) out.bg = bg;
+  var txt = (snap && snap.exposurePalette) || (snap && snap.exposureState && snap.exposureState.colors) || null;
+  if (txt && typeof txt === 'object') {
+    IMPORT_PALETTE_TEXT_KEYS.forEach(function (k) { var h = paletteHex(txt[k]); if (h) out[k] = h; });
+  }
+  return out;
+}
+function paletteFromCsv(text) {
+  var out = {};
+  var norm = function (x) { return String(x).replace(/[\s\uFEFF"]/g, '').toLowerCase(); };
+  String(text || '').split(/\r?\n/).forEach(function (line) {
+    var cells = line.split(/[,，\t;]/);
+    if (cells.length < 2) return;
+    var name = norm(cells[0]);
+    var hex = paletteHex(cells[1].replace(/["\s]/g, ''));
+    if (!name || !hex) return;
+    Object.keys(IMPORT_PALETTE_CSV_ALIASES).some(function (k) {
+      if (IMPORT_PALETTE_CSV_ALIASES[k].some(function (a) { return norm(a) === name; })) { out[k] = hex; return true; }
+      return false;
+    });
+  });
+  return out;
+}
+function importPaletteLabelOf(key) {
+  var textLabels = { mainText: '主標色', subText: '副標色', dateText: '日期色', brandText: '品牌色' };
+  if (textLabels[key]) return textLabels[key];
+  var it = IMPORT_COLOR_ITEMS.filter(function (x) { return x.key === key; })[0];
+  return it ? it.label : key;
+}
+function applyImportPalette(palette, fileName) {
+  var keys = Object.keys(palette || {});
+  if (!keys.length) { alert('這個檔案裡找不到可用的色票（需要色碼，例如 #efe2d1）。'); return; }
+  var diffs = keys.filter(function (k) {
+    var cur = IMPORT_PALETTE_TEXT_KEYS.indexOf(k) >= 0
+      ? paletteHex((readSharedExposureTextPalette() || {})[k])
+      : paletteHex(k === 'bg' ? resolvedImportBg() : importTheme[k]);
+    return cur && cur !== palette[k];
+  });
+  var lines = keys.map(function (k) { return '・' + importPaletteLabelOf(k) + '：' + palette[k]; });
+  var msg = '要套用「' + (fileName || '色票') + '」的色票嗎？\n\n' + lines.join('\n') +
+    '\n\n只會更新顏色，不會動到任何內容；檔案裡沒有的顏色維持目前設定。' +
+    (diffs.length ? '\n其中 ' + diffs.length + ' 項會覆蓋目前已設定的顏色。' : '') +
+    '\n之後上傳新工單，這些顏色也會保留。';
+  if (!confirm(msg)) return;
+  var lock = {};
+  keys.forEach(function (k) { lock[k] = palette[k]; });
+  try { localStorage.setItem(IMPORT_PALETTE_LOCK_KEY, JSON.stringify(lock)); } catch (_) {}
+  /* 主標／副標／日期／品牌：跟「整包還原暫存檔」同一套——先上鎖再換底，曝光資源重算時改用這組顏色 */
+  var textPalette = {};
+  IMPORT_PALETTE_TEXT_KEYS.forEach(function (k) { if (palette[k]) textPalette[k] = palette[k]; });
+  var hasTextPalette = Object.keys(textPalette).length > 0;
+  if (hasTextPalette) {
+    var prevLock = activeSnapshotTextPaletteLock(palette.bg || resolvedImportBg());
+    var mergedText = Object.assign({}, prevLock && prevLock.palette || {}, textPalette);
+    exposurePaletteMergeReadyAt = Math.max(exposurePaletteMergeReadyAt, Date.now() + 2000);
+    writeSnapshotTextPaletteLock(palette.bg || resolvedImportBg(), mergedText);
+    writeSharedExposureTextPalette(textPalette);
+    if (textPalette.mainText) _lastSharedMainTextColor = textPalette.mainText;
+  }
+  if (palette.bg) {
+    var hex = palette.bg;
+    importTheme.bg = hex;
+    importTheme.bgAuto = false;
+    relinkImportPromoColorsToBackground();
+    writeSharedCanvasBg(hex);
+    if (typeof pushImportBgToExposure === 'function') pushImportBgToExposure(hex);
+    if (typeof pushImportBgToColorTool === 'function') pushImportBgToColorTool(hex);
+  }
+  keys.forEach(function (k) {
+    if (k === 'bg') return;
+    if (k === 'ctaBg') setImportCtaBg(palette[k]);
+    else if (k === 'ctaText') setImportCtaText(palette[k]);
+    else if (Object.prototype.hasOwnProperty.call(importTheme, k)) importTheme[k] = palette[k];
+  });
+  if (hasTextPalette) pushExposureTextPalette(textPalette);
+  saveImportTheme();
+  applyImportTheme();
+  if (typeof maintColumns !== 'undefined' && maintColumns.length) applyMaintTheme();
+  else if (typeof renderMaintColorPanel === 'function') renderMaintColorPanel();
+  refreshImportAndMaintColorLinks();
+}
+function handlePaletteFile(file) {
+  var reader = new FileReader();
+  reader.onload = function () {
+    var text = String(reader.result || '');
+    var palette = {};
+    try {
+      if (/\.json$/i.test(file.name) || /^\s*[\[{]/.test(text)) palette = paletteFromSnapshotJson(JSON.parse(text));
+      else palette = paletteFromCsv(text);
+    } catch (e) { alert('讀取色票失敗：' + (e && e.message ? e.message : e)); return; }
+    applyImportPalette(palette, file.name);
+  };
+  reader.onerror = function () { alert('讀取色票失敗'); };
+  reader.readAsText(file, 'utf-8');
+}
+function exportImportPaletteCsv() {
+  var rows = ['項目,色碼'];
+  Object.keys(IMPORT_PALETTE_CSV_ALIASES).forEach(function (k) {
+    var v = paletteHex(k === 'bg' ? resolvedImportBg() : importTheme[k]);
+    if (v) rows.push(IMPORT_PALETTE_CSV_ALIASES[k][0] + ',' + v);
+  });
+  var blob = new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '色票.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 3000);
+}
+(function () {
+  var btn = document.getElementById('btn-upload-snapshot');
+  var paletteInput = document.createElement('input');
+  paletteInput.type = 'file'; paletteInput.accept = '.json,.csv'; paletteInput.hidden = true;
+  document.body.appendChild(paletteInput);
+  paletteInput.addEventListener('change', function () {
+    if (this.files && this.files[0]) handlePaletteFile(this.files[0]);
+    this.value = '';
+  });
+  var menu = null;
+  function closeMenu() { if (menu) { menu.remove(); menu = null; } }
+  function item(label, hint, fn) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.style.cssText = 'display:block;width:100%;text-align:left;padding:8px 12px;border:0;background:#fff;cursor:pointer;font-size:13px;color:#2b3a38;';
+    b.innerHTML = '<b style="font-weight:600">' + label + '</b><div style="font-size:11px;color:#8a9a97;margin-top:2px">' + hint + '</div>';
+    b.onmouseenter = function () { b.style.background = '#E6F2F0'; };
+    b.onmouseleave = function () { b.style.background = '#fff'; };
+    b.onclick = function () { closeMenu(); fn(); };
+    return b;
+  }
+  btn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (menu) { closeMenu(); return; }
+    var r = btn.getBoundingClientRect();
+    menu = document.createElement('div');
+    menu.style.cssText = 'position:fixed;z-index:99999;min-width:230px;background:#fff;border:1px solid #DDE3E1;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.12);overflow:hidden;left:' +
+      Math.max(8, Math.min(r.left, window.innerWidth - 250)) + 'px;top:' + (r.bottom + 4) + 'px;';
+    menu.appendChild(item('整包編輯檔', '還原先前的完整編輯內容', function () { document.getElementById('snapshot-file-input').click(); }));
+    menu.appendChild(item('色票暫存檔', '從暫存檔或 CSV 只匯入顏色，不動內容', function () { paletteInput.click(); }));
+    document.body.appendChild(menu);
+  }, true);
+  document.addEventListener('click', closeMenu);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeMenu(); });
+})();
 document.getElementById('snapshot-file-input').addEventListener('change', function () {
   if (this.files && this.files[0]) handleImportFile(this.files[0]);
   this.value = ''; /* 清掉才能重複選同一個檔 */
@@ -31023,7 +31235,7 @@ var exposureChildLoadingFallbackUntil = 0;
    - 同一份 document 只注入一次（以 link id 檢查）；iframe 重新載入（fallback／reload）是新 document，load 時會再注入。
    - 子頁跨來源讀不到 document 時安靜略過，主頁與子頁功能不受影響。
    - 樣式檔內所有規則以 html[data-host="boda"] 閘門；獨立開啟 shopee2 不受影響。 */
-var EXPOSURE_THEME_CSS = 'css/exposure-light.css?v=20261216-endorser-upload';
+var EXPOSURE_THEME_CSS = 'css/exposure-light.css?v=20261230-lock';
 /* UI-005：BODA 嵌入模式右側欄重排與收合，於子頁內執行，只搬移既有節點 */
 var EXPOSURE_SIDEBAR_JS = 'JS/boda-exposure-sidebar.js?v=20261116-gray';
 function injectExposureThemeStylesheet(frame) {

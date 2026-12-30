@@ -882,6 +882,8 @@
         manualEditedAt: Number(global._bnManualTextEditedAt) || 0
       },
       colors: collectColors(),
+      /* 匯入暫存檔時照存檔還原、不被禁色／吃色規則改掉的顏色（重新整理後仍然有效） */
+      colorKeep: global._bnRestoredColorKeep ? clone(global._bnRestoredColorKeep) : null,
       inputMeta: collectInputMeta(),
       /* 「加圓邊和底色」的圖（plateSrc）由 src 重畫得出，不存進暫存，避免暫存檔變大 */
       logos: (global._bnLogos||[]).map(function(l){ var c = clone(l); if(c) delete c.plateSrc; return c; }),
@@ -907,6 +909,9 @@
       /* Campaign Card 專屬商品／LOGO（工單「Campaign Card單格」帶入的素材，跟一般商品分開）。
          以前沒存：上傳暫存檔後 Campaign Card 改用一般商品（去背裁切版），大小、位置都跟存檔前不同。 */
       campaignCardAssets: global._bnCampaignCardAssets ? clone(global._bnCampaignCardAssets) : null,
+      /* 首頁LOGO牆／Campaign Card 使用者選的 LOGO／商品（只有 id，很小）；舊暫存沒有這個欄位 → 用預設 */
+      slotPicks: clone(global._bnSlotPicks || {}),
+      advanced: clone(global._bnAdvanced || {noTag:false, logoDivider:''}),
       /* 只有 false 代表該版位解鎖；沒有記錄的版位預設全部連動。 */
       productLayoutLocks: clone(global._bnProductLayoutLocks || {}),
       background:{
@@ -952,6 +957,9 @@
     var layoutIndex = getLayoutIndex();
     global._bnStateApplying = true;
     var heavyStripped = stateHasHeavyPlaceholders(state);
+    /* 使用者明確匯入暫存檔：還原成「存檔當時的樣子」。暫存檔裡沒有的項目（例如舊版暫存沒有的
+       欄位）一律回到空白／預設，不沿用目前畫面上殘留的內容；輕量版（圖片是佔位符）不適用。 */
+    var cleanRestore = explicitUpload && !heavyStripped;
     if(state.textMeta && typeof state.textMeta === 'object'){
       global._bnExposureWorkOrderKey = String(state.textMeta.workOrderKey || '');
       global._bnManualTextEdited = state.textMeta.userEdited === true;
@@ -972,10 +980,21 @@
       ['brand','main','sub','date','icon','ar','campaignCard'].forEach(function(k){
         var el=document.getElementById('txt-'+k);
         if(el&&state.texts[k]!==undefined){ el.value=state.texts[k]; el.dispatchEvent(new Event('input',{bubbles:true})); }
+        else if(el&&cleanRestore&&el.value){ el.value=''; el.dispatchEvent(new Event('input',{bubbles:true})); }
       });
     }
     if(state.colors&&global.colorState){
       var nextColors = clone(state.colors);
+      /* 匯入暫存檔：存檔當時的顏色照單全收，不用現在的禁色／吃色規則改掉
+         （當時能做出來就代表可用）；只記下「這個值」，使用者之後換色就恢復檢查。 */
+      if(!cleanRestore && state.colorKeep && typeof state.colorKeep === 'object') global._bnRestoredColorKeep = clone(state.colorKeep);
+      if(cleanRestore || !(state.colorKeep && typeof state.colorKeep === 'object')){
+        var keepVals = {};
+        ['mainText','brandText','subText','dateText','ctaBg','searchImageCtaBg','ctaText','searchImageCtaText'].forEach(function(k){
+          if(typeof nextColors[k] === 'string' && nextColors[k]) keepVals[k] = nextColors[k];
+        });
+        global._bnRestoredColorKeep = {bg: typeof nextColors.canvasBg === 'string' ? nextColors.canvasBg : '', vals: keepVals};
+      }
       /* ZIP 匯出或剛匯出後，若舊暫存帶預設藍進來，不可覆蓋使用者目前吸色後的背景色。 */
       var guardActive = global._bnFrozenColorData || (global._bnBgColorExportGuardUntil && Date.now() < global._bnBgColorExportGuardUntil);
       if(!explicitUpload && guardActive && global._bnLastUserColorState){
@@ -1026,6 +1045,10 @@
         if(typeof global._bnRenderLogoList==='function') global._bnRenderLogoList();
         if(typeof global._bnBroadcastLogos==='function') global._bnBroadcastLogos();
       }
+    }else if(cleanRestore && !('logos' in state)){
+      global._bnLogos=[]; global._bnLogoDataUrl=null;
+      if(typeof global._bnRenderLogoList==='function') global._bnRenderLogoList();
+      if(typeof global._bnBroadcastLogos==='function') global._bnBroadcastLogos();
     }
     if(state.products&&Array.isArray(state.products)){
       if(!heavyStripped || state.products.some(function(p){ return p && hasRealDataUrl(p.src); })){
@@ -1038,10 +1061,14 @@
           [500, 1200, 2200].forEach(function(delay){ setTimeout(global._bnRequestProductLayouts, delay); });
         }
       }
+    }else if(cleanRestore && !('products' in state)){
+      global._bnProducts=[];
+      if(typeof global._bnRenderProdList==='function') global._bnRenderProdList();
+      if(typeof global._bnRebroadcastProducts==='function') global._bnRebroadcastProducts();
     }
     /* Campaign Card 專屬商品／LOGO：舊暫存檔沒有這個欄位就不動；null＝存檔時沒有，還原成移除。
        輕量版（圖片是佔位符）不能拿來蓋掉真正的圖。 */
-    if('campaignCardAssets' in state){
+    if('campaignCardAssets' in state || cleanRestore){
       var cca = state.campaignCardAssets;
       var ccaPlaceholder = !!(cca && ['product','logo'].some(function(k){ return cca[k] && cca[k].src === '__BN_IDB__'; }));
       if(!ccaPlaceholder){
@@ -1056,15 +1083,25 @@
         if(typeof global._bnBroadcastCampaignCardAssets==='function') global._bnBroadcastCampaignCardAssets();
       }
     }
-    if('character' in state || 'character2' in state){
+    /* 進階設定（關閉掛標／LOGO 直線）：舊暫存沒有這項一律視為關閉 */
+    if('advanced' in state || cleanRestore){
+      var adv = (state.advanced && typeof state.advanced === 'object') ? state.advanced : {};
+      global._bnAdvanced = {noTag:!!adv.noTag, logoDivider:adv.logoDivider ? 'auto' : ''};
+      if(typeof global._bnApplyAdvanced === 'function'){ try{ global._bnApplyAdvanced({silent:true}); }catch(_){ } }
+    }
+    if('slotPicks' in state || cleanRestore){
+      global._bnSlotPicks = (state.slotPicks && typeof state.slotPicks === 'object') ? clone(state.slotPicks) : {};
+      if(typeof global._bnSendAllSlotPicks==='function') global._bnSendAllSlotPicks();
+    }
+    if('character' in state || 'character2' in state || cleanRestore){
       /* character 為 null 代表使用者存檔時沒有人物圖，允許還原成「移除」；
          但若這份 state 是被 strip 過的輕量版且人物圖是佔位符，就不要拿它把真正的人物圖蓋掉。
          人物1、人物2 各自獨立判斷，其中一個是佔位符不影響另一個正常還原。 */
-      if('character' in state){
+      if('character' in state || cleanRestore){
         var charPlaceholder = state.character && state.character.src === '__BN_IDB__';
         if(!charPlaceholder) global._bnCharacter = state.character ? restorePortableLayouts(state.character, layoutIndex, state.layoutManifest) : null;
       }
-      if('character2' in state){
+      if('character2' in state || cleanRestore){
         var char2Placeholder = state.character2 && state.character2.src === '__BN_IDB__';
         if(!char2Placeholder) global._bnCharacter2 = state.character2 ? restorePortableLayouts(state.character2, layoutIndex, state.layoutManifest) : null;
       }
@@ -1074,11 +1111,11 @@
       if(typeof global._bnRenderCharacter==='function') global._bnRenderCharacter();
       if(typeof global._bnBroadcastCharacter==='function') global._bnBroadcastCharacter();
     }
-    if('endorserPhoto' in state || 'endorserPhoto2' in state || 'endorserSign' in state || 'endorserSign2' in state || 'endorserNote' in state || 'endorserNote2' in state){
+    if('endorserPhoto' in state || 'endorserPhoto2' in state || 'endorserSign' in state || 'endorserSign2' in state || 'endorserNote' in state || 'endorserNote2' in state || cleanRestore){
       /* null 代表存檔時沒有這張圖，允許還原成「移除」；輕量版的佔位符不能蓋掉真正的圖。 */
       var endorserGlobalKeys = {endorserPhoto:'_bnEndorserPhoto', endorserPhoto2:'_bnEndorserPhoto2', endorserSign:'_bnEndorserSign', endorserSign2:'_bnEndorserSign2'};
       Object.keys(endorserGlobalKeys).forEach(function(key){
-        if(!(key in state)) return;
+        if(!(key in state) && !cleanRestore) return;
         var slot = state[key];
         if(slot && slot.src === '__BN_IDB__') return;
         global[endorserGlobalKeys[key]] = slot ? restorePortableLayouts(slot, layoutIndex, state.layoutManifest) : null;
@@ -1096,6 +1133,9 @@
           /* LPBN 自己調過代言人時記下當時的代言人照 id：之後改 HBN 不再蓋掉 LPBN 那組 */
           lpbnOwnPhotoId: restoredNote.lpbnOwnPhotoId != null ? String(restoredNote.lpbnOwnPhotoId) : ''
         };
+      }
+      if(cleanRestore && !(state.endorserNote && typeof state.endorserNote === 'object')){
+        global._bnEndorserNote = {text:'', color:'', layouts:{}, woSig:'', woNote:'', lpbnOwnPhotoId:''};
       }
       if(state.endorserNote2 && typeof state.endorserNote2 === 'object'){
         var restoredNote2 = restorePortableLayouts(state.endorserNote2, layoutIndex, state.layoutManifest) || {};
@@ -1133,6 +1173,11 @@
       /* _bnExporting 期間不重建 iframe，避免下載時畫布被清空並閃回預設顏色 */
       if(typeof global.renderPreviews==='function' && !global._bnExporting) global.renderPreviews();
     }
+    /* 重新整理後還原的勾選可能同時包含「方／橫」兩種 LOGO 版位；
+       有 LOGO 時再依目前 LOGO 挑一次（多張或橫向 → 只留橫式，單張方形 → 只留方式），一次只出現一種。 */
+    if(global._bnLogos && global._bnLogos.length && typeof global._bnSyncLogoLayoutSelection==='function' && !global._bnExporting){
+      try{ global._bnSyncLogoLayoutSelection(); }catch(_){}
+    }
     if(state.bgCheckers && typeof global.setBgCheckerState==='function'){
       global.setBgCheckerState(state.bgCheckers);
     }
@@ -1147,6 +1192,9 @@
       }
       if(typeof global._bnSetBgStates==='function') global._bnSetBgStates(restoredBgStates, restoredActiveId);
       else if(hasRealDataUrl(state.background.legacySrc) && typeof global.broadcastBg==='function') global.broadcastBg(state.background.legacySrc);
+    }
+    if(cleanRestore && !state.background){
+      if(typeof global._bnSetBgStates==='function') global._bnSetBgStates({}, null);
     }
     applyToolbarState(state.toolbar);
     /* BODA 匯入新工單後，曝光資源的舊暫存會把側欄文字（主標、副標、AR…）蓋回舊值。

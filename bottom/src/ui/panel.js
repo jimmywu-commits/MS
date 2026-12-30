@@ -753,6 +753,22 @@
 
   function buildAccentColorSection(banner, store, Actions) {
     var node = section("反白顏色（這條）");
+    /* 反白色由第 1 顆圖示自動決定，不開放手動切換 */
+    var isRed = banner.accentColor === "red";
+    var autoRow = el("div", { class: "btn-row" });
+    autoRow.appendChild(el("span", { class: "accent-chip", style: "background:" + (isRed ? window.ColorTheme.ACCENT_COLORS.red : window.ColorTheme.ACCENT_COLORS.orange) + ";" }));
+    autoRow.appendChild(document.createTextNode(
+      (isRed ? "紅色 " + window.ColorTheme.ACCENT_COLORS.red : "橘色 " + window.ColorTheme.ACCENT_COLORS.orange) + "（自動）"
+    ));
+    node.appendChild(autoRow);
+    node.appendChild(el("div", { style: "margin-top:4px;font-size:11px;color:#8a8a8a;" }, [
+      "第 1 顆是「今日旗艦店」或「品牌旗艦」時自動用紅色，其他都是橘色，不可手動改。"
+    ]));
+    return node;
+  }
+
+  function buildAccentColorSectionLegacy(banner, store, Actions) {
+    var node = section("反白顏色（這條）");
     var row = el("div", { class: "btn-row" });
     [
       { key: "orange", label: "橘色", hex: window.ColorTheme.ACCENT_COLORS.orange },
@@ -1267,10 +1283,12 @@
         store.dispatch(Actions.setSlotIcon(index, iconId || null));
       }, {
         isDisabled: function (icon) {
-          return index > 0 && window.BottomSlotRules &&
+          /* 第 1 格圖示依等級限制：BOD 今日旗艦店／房子、MDD 品牌旗艦／房子、其他只能房子 */
+          if (index === 0) return !(icon && window.BottomSlotRules && window.BottomSlotRules.firstSlotIconAllowed(icon.id));
+          return window.BottomSlotRules &&
             window.BottomSlotRules.isFirstSlotOnlyIcon(icon, state.library);
         },
-        disabledReason: "僅限第一格使用",
+        disabledReason: index === 0 ? "第一格依等級只能用指定圖示或「房子」" : "僅限第一格使用",
         onRemove: function (icon, ctx) {
           removeOneIcon(store, Actions, ui, icon, index, ctx);
         },
@@ -1295,7 +1313,7 @@
     });
     iconRow.appendChild(hiddenFile);
 
-      iconRow.appendChild(
+      if (index > 0) iconRow.appendChild(
         el(
           "button",
           {
@@ -1307,8 +1325,8 @@
         )
       );
 
-      // 改用文字（9.9 / 10.10 這類檔期數字）取代圖
-      iconRow.appendChild(
+      // 改用文字（9.9 / 10.10 這類檔期數字）取代圖（第 1 顆固定圖示，不開放）
+      if (index > 0) iconRow.appendChild(
         el(
           "button",
           {
@@ -1325,7 +1343,7 @@
         )
       );
 
-      if (slot.iconId) {
+      if (slot.iconId && index > 0) {
         iconRow.appendChild(
           el(
             "button",
@@ -1382,8 +1400,9 @@
     var textRow = el("div", { class: "text-row" });
     var input = el("input", {
       type: "text",
-      placeholder: index === 0 ? "文字（上限 5 字）" : "文字（不可輸入主會場）"
+      placeholder: index === 0 ? "固定為「主會場」" : "文字（不可輸入主會場）"
     });
+    if (index === 0) { input.disabled = true; input.title = "第 1 顆文案固定為「主會場」，不開放編輯"; }
     input.setAttribute("data-slot-index", String(index));
     input.value = slot.text;
 
@@ -1417,6 +1436,9 @@
     counter.setAttribute("data-counter-index", String(index));
     textRow.appendChild(counter);
     card.appendChild(textRow);
+    if (index === 0) {
+      card.appendChild(el("div", { style: "margin-top:4px;font-size:11px;color:#8a8a8a;" }, ["第 1 顆文案固定為「主會場」，不開放修改"]));
+    }
 
     // 位置與顏色一律由模板與配色規則決定，不提供手動微調（拖曳與改色都已移除）
     return card;

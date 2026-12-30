@@ -16,9 +16,9 @@
 .右側保護{position:absolute;left:1018.5px;right:0;top:0;width:auto;height:264px;background:var(--canvas-bg,#4DB5EC);pointer-events:none;z-index:3;}
 .logo範圍{position:absolute;left:38px;top:58px;width:99px;height:100px;background:rgba(235,104,119,.4);opacity:1;z-index:20;overflow:hidden;}
 .商品範圍{position:absolute;left:536px;top:11px;width:426px;height:205px;background:rgba(235,104,119,.4);opacity:1;z-index:20;overflow:visible;}
-.主標{position:absolute;left:147px;top:54px;font-size:39.311px;font-family:"NotoSansCJKtc-Medium","ShopeeNotoSans (content)",sans-serif;font-weight:500;color:rgb(37,112,190);line-height:1.2;white-space:nowrap;transform:matrix(.9246,0,0,.9232,0,0);z-index:50;}
-.副標{position:absolute;left:146px;top:98px;font-size:75.3226px;font-family:"NotoSansCJKtc-Bold","ShopeeNotoSans (content)",sans-serif;font-weight:700;color:rgb(37,64,181);line-height:1.2;white-space:nowrap;transform:matrix(.7238,0,0,.7227,0,0);z-index:50;}
-.日期{position:absolute;left:147px;top:161px;font-size:35.8561px;font-family:"ShopeeFontRounded-Regular","ShopeeNotoSans (content)",sans-serif;font-weight:400;color:#fff;line-height:1.2;white-space:nowrap;transform:matrix(.7602,0,0,.7591,0,0);z-index:50;}
+.主標{position:absolute;left:147px;top:54px;font-size:39.311px;font-family:"ShopeeNotoSans (content)",sans-serif;font-weight:500;color:rgb(37,112,190);line-height:1.2;white-space:nowrap;transform:matrix(.9246,0,0,.9232,0,0);z-index:50;}
+.副標{position:absolute;left:146px;top:98px;font-size:75.3226px;font-family:"ShopeeNotoSans (content)",sans-serif;font-weight:700;color:rgb(37,64,181);line-height:1.2;white-space:nowrap;transform:matrix(.7238,0,0,.7227,0,0);z-index:50;}
+.日期{position:absolute;left:147px;top:161px;font-size:35.8561px;font-family:"ShopeeNotoSans (content)",sans-serif;font-weight:400;color:#fff;line-height:1.2;white-space:nowrap;transform:matrix(.7602,0,0,.7591,0,0);z-index:50;}
 /* CTA 幾何依 AMS PSD 圖層校正：底圓 83px、白圈 77px，兩者同心且保留 3px 邊距。 */
 .cta圓底{border-radius:50%;background:#2540B5;position:absolute;left:962px;top:90px;width:83px;height:83px;z-index:9000;}
 

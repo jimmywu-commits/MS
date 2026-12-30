@@ -12,9 +12,10 @@
  */
 (function () {
   var PRESETS = {
-    default: { iconId: 'u4e3bu6703u5834', label: '主會場', accentColor: 'orange', type: 'icon' },
-    bod: { iconId: 'bod-logo', label: '主會場', accentColor: 'red', type: 'logo' },
-    mdd: { iconId: 'mdd-logo', label: '主會場', accentColor: 'red', type: 'logo' }
+    /* 第 1 顆文案固定「主會場」；圖示：BOD 預設今日旗艦店、MDD 預設品牌旗艦，兩者都可改成「房子」；其他等級只能是房子。 */
+    default: { iconId: 'u4e3bu6703u5834', label: '主會場', accentColor: 'orange', type: 'icon', allowed: ['u4e3bu6703u5834'] },
+    bod: { iconId: 'bod-logo', label: '主會場', accentColor: 'red', type: 'logo', allowed: ['bod-logo', 'u4e3bu6703u5834'] },
+    mdd: { iconId: 'mdd-logo', label: '主會場', accentColor: 'red', type: 'logo', allowed: ['mdd-logo', 'u4e3bu6703u5834'] }
   };
 
   function presetForLevel(levelId) {
@@ -28,7 +29,19 @@
     return (library || []).some(function (item) { return item && item.id === id; });
   }
 
+  /* 目前等級：reducer 依此判斷第 1 顆可用的圖示（沒設定過就不限制 BOD／MDD／房子三種） */
+  var currentLevelId = null;
+  function setLevel(levelId) { if (levelId) currentLevelId = String(levelId); }
+  function firstSlotRule() {
+    if (!currentLevelId) return { allowed: { 'bod-logo': true, 'mdd-logo': true, u4e3bu6703u5834: true }, defaultId: 'u4e3bu6703u5834', known: false };
+    var preset = presetForLevel(currentLevelId);
+    var allowed = {};
+    preset.allowed.forEach(function (id) { allowed[id] = true; });
+    return { allowed: allowed, defaultId: preset.iconId, known: true };
+  }
+
   function applyLevel(levelId) {
+    setLevel(levelId);
     if (!window.store || !window.Actions) return false;
     var state = window.store.getState();
     var preset = presetForLevel(levelId);
@@ -41,12 +54,16 @@
 
       if (slots[0]) {
         var first = slots[0];
-        if (first.iconId !== preset.iconId || first.iconText !== null || first.type !== preset.type || first.text !== preset.label) {
+        /* 已經是「房子」就保留（使用者可改）；其餘一律回到今日旗艦店 */
+        var keepHouse = preset.allowed.indexOf(first.iconId) !== -1;
+        var useIconId = keepHouse ? first.iconId : preset.iconId;
+        var useType = keepHouse ? (first.type || (first.iconId === preset.iconId ? preset.type : 'icon')) : preset.type;
+        if (first.iconId !== useIconId || first.iconText !== null || first.type !== useType || first.text !== preset.label) {
           slots = banner.slots.slice();
           slots[0] = Object.assign({}, first, {
-            iconId: preset.iconId,
+            iconId: useIconId,
             iconText: null,
-            type: preset.type,
+            type: useType,
             text: preset.label
           });
           bannerChanged = true;
@@ -65,5 +82,5 @@
     return true;
   }
 
-  window.BottomLevelPreset = { applyLevel: applyLevel, presetForLevel: presetForLevel };
+  window.BottomLevelPreset = { applyLevel: applyLevel, presetForLevel: presetForLevel, setLevel: setLevel, firstSlotRule: firstSlotRule };
 })();

@@ -203,6 +203,13 @@
        0 張代言人照 -> 商品最多 3 件（3.5-0=3.5，可放 3 件，剩 0.5 不夠放第 4 件）；
        1 張代言人照 -> 商品最多 2 件（3.5-1.5=2.0，剛好放 2 件）；
        2 張代言人照 -> 商品完全不顯示（3.5-3=0.5，連 1 件都放不下）。 */
+    /* 目前已占用的品數：商品 1 品、代言人照 1.5 品；上限 3.5 品。上傳鈕依這個鎖定。 */
+    var BN_TOTAL_BUDGET = 3.5;
+    function usedProductBudget(){
+      return (window._bnProducts || []).length + getEndorserImageCount() * 1.5;
+    }
+    function canAddProduct(){ return usedProductBudget() + 1 <= BN_TOTAL_BUDGET + 1e-9; }
+    function canAddEndorserPhoto(){ return usedProductBudget() + 1.5 <= BN_TOTAL_BUDGET + 1e-9; }
     function getMaxProductsVisible(){
       var n = getEndorserImageCount();
       if(n <= 0) return 3;
@@ -454,6 +461,63 @@
     function productLayoutIsLocked(id){
       return !window._bnProductLayoutLocks || window._bnProductLayoutLocks[String(id)] !== false;
     }
+    /* 同一個版位的方／橫（無 LOGO）變體（例如 HBN_橫式LOGO 與 HBN_方式LOGO）：
+       畫面一次只會出現其中一種，之後校稿可能換成另一種，所以這組一定要同步，
+       不受畫布右上角「解除連動」影響（解除連動只切斷跟其他版位的連動）。 */
+    function productLayoutFamily(id){
+      var l = getLayoutById(id) || {};
+      var n = String(l.file || l.name || '').replace(/^.*[\\/]/, '').replace(/\.html$/i, '').toLowerCase();
+      return n.replace(/logo/g, '').replace(/方式|橫式|無|方|橫/g, '').replace(/[\s_\-()（）]+/g, '');
+    }
+    function productLayoutPairIds(id){
+      var fam = productLayoutFamily(id);
+      if(!fam) return [];
+      return getProductSyncLayoutIds().filter(function(tid){
+        return String(tid) !== String(id) && productLayoutFamily(tid) === fam;
+      });
+    }
+    /* sourceId 改了之後，targetId 要不要跟著：兩邊都連動中，或是同一個版位的方／橫變體 */
+    function productLayoutShouldFollow(sourceId, targetId){
+      if(String(sourceId) === String(targetId)) return false;
+      if(productLayoutIsLocked(sourceId) && productLayoutIsLocked(targetId)) return true;
+      return productLayoutPairIds(sourceId).indexOf(String(targetId)) >= 0;
+    }
+    /* 切換到另一個方／橫版位時，該版位若還沒有自己的位置紀錄，沿用同組版位已排好的位置，
+       避免新 iframe 用預設排列算出一份新位置覆蓋掉（看起來像商品被重置）。 */
+    var _bnFamLastEdited = {};
+    function productLayoutsWithFamily(p, targetId){
+      var src = p && p.layouts;
+      if(!src) return src || null;
+      var tid = String(targetId);
+      var sibs = productLayoutPairIds(tid).filter(function(x){ return !!src[x]; });
+      if(!sibs.length) return src;
+      var last = _bnFamLastEdited[productLayoutFamily(tid)];
+      var sib = (last && sibs.indexOf(String(last)) >= 0) ? String(last) : sibs[0];
+      var out = {};
+      Object.keys(src).forEach(function(k){ out[k] = src[k]; });
+      out[tid] = productLayoutWithPercent(src[sib], sib);
+      return out;
+    }
+    /* 點選畫布物件後鎖住整頁滾輪（避免縮放時頁面跟著捲）；點畫布外任何地方取消選取才能再捲。 */
+    var _bnCanvasSelSrc = null;
+    window.addEventListener('message', function(ev){
+      var d = ev.data;
+      if(!d || d.type !== 'bn-canvas-selection') return;
+      if(d.selected) _bnCanvasSelSrc = ev.source;
+      else if(_bnCanvasSelSrc === ev.source) _bnCanvasSelSrc = null;
+    });
+    document.addEventListener('wheel', function(e){
+      if(!_bnCanvasSelSrc) return;
+      e.preventDefault();
+      try{ _bnCanvasSelSrc.postMessage({type:'bn-canvas-wheel', deltaY:e.deltaY}, '*'); }catch(_){}
+    }, {capture:true, passive:false});
+    document.addEventListener('pointerdown', function(){
+      if(!_bnCanvasSelSrc) return;
+      _bnCanvasSelSrc = null;
+      document.querySelectorAll('iframe').forEach(function(f){
+        try{ f.contentWindow.postMessage({type:'bn-canvas-deselect'}, '*'); }catch(_){}
+      });
+    }, true);
     function productLayoutClone(layout){
       try{ return JSON.parse(JSON.stringify(layout || {})); }
       catch(_){ return {}; }
@@ -503,11 +567,11 @@
       return null;
     }
     function syncProductLayoutToLinkedLayouts(product, sourceBnid, layout){
-      if(!product || !layout || !productLayoutSyncEligible(sourceBnid) || !productLayoutIsLocked(sourceBnid)) return;
+      if(!product || !layout || !productLayoutSyncEligible(sourceBnid)) return;
       if(!product.layouts) product.layouts = {};
       var ids = getProductSyncLayoutIds();
       ids.forEach(function(tid){
-        if(String(tid) === String(sourceBnid) || !productLayoutIsLocked(tid)) return;
+        if(!productLayoutShouldFollow(sourceBnid, tid)) return;
         var cloned = productLayoutForTarget(layout, sourceBnid, tid);
         product.layouts[tid] = cloned;
         broadcastTo(tid, {type:'bn-product-layout-apply', id:product.id, layout:cloned});
@@ -566,12 +630,12 @@
     /* 人物1、人物2共用畫布右上角的鎖鏈；只同步已鎖定且允許連動的版位。 */
     function syncCharacterLayoutToPairs(slotKey, sourceBnid, layout){
       var slot = window[slotKey];
-      if(!slot || !layout || !productLayoutSyncEligible(sourceBnid) || !productLayoutIsLocked(sourceBnid)) return;
+      if(!slot || !layout || !productLayoutSyncEligible(sourceBnid)) return;
       var pairIds = getProductSyncLayoutIds();
       if(!pairIds.length) return;
       if(!slot.layouts) slot.layouts = {};
       pairIds.forEach(function(tid){
-        if(String(tid)===String(sourceBnid)||!productLayoutIsLocked(tid))return;
+        if(!productLayoutShouldFollow(sourceBnid, tid))return;
         var cloned = productLayoutForTarget(layout,sourceBnid,tid);
         slot.layouts[tid] = cloned;
         broadcastTo(tid, {type:'bn-character-layout-apply', id:slot.id, layout:cloned});
@@ -604,12 +668,12 @@
     function endorserSyncTargets(sourceBnid){
       var src = String(sourceBnid);
       return getProductSyncLayoutIds().filter(function(id){
-        return String(id) !== src && productLayoutIsLocked(id) && endorserLayoutSupported(id);
+        return String(id) !== src && productLayoutShouldFollow(src, id) && endorserLayoutSupported(id);
       });
     }
     function syncEndorserSlotLayout(slotKey, sourceBnid, layout){
       var slot = window[slotKey];
-      if(!slot || !layout || !productLayoutSyncEligible(sourceBnid) || !productLayoutIsLocked(sourceBnid)) return;
+      if(!slot || !layout || !productLayoutSyncEligible(sourceBnid)) return;
       if(!slot.layouts) slot.layouts = {};
       endorserSyncTargets(sourceBnid).forEach(function(tid){
         var cloned = productLayoutForTarget(layout, sourceBnid, tid);
@@ -828,6 +892,18 @@
          這些不是使用者拖曳，不能寫回 _bnProducts，也不能觸發本機暫存，
          否則下載會反過來覆蓋背景色、底圖或商品排版。 */
       if(window._bnSuppressProductLayoutWrite || window._bnExporting) return;
+      /* 首頁LOGO牆／Campaign Card 選了「人物」（代言人照）當商品：位置存回那張代言人照自己的 layouts（照版位 id 分開），
+         重新整理／暫存還原時才找得回來；這兩個版位不參與連動，不會影響其他版位。 */
+      var personPickMatch = /^endorser:(_bnEndorserPhoto2?)$/.exec(String(d.id));
+      if(personPickMatch){
+        var personSlot = window[personPickMatch[1]];
+        if(personSlot){
+          if(!personSlot.layouts) personSlot.layouts = {};
+          personSlot.layouts[d.bnid ? String(d.bnid) : 'default'] = d.layout;
+          if(!isLayoutSnapshotUpdate(d)) markStateDirty();
+        }
+        return;
+      }
       var p = (window._bnProducts || []).find(function(x){ return x.id === d.id; });
       if(!p) return;
       if(!p.layouts) p.layouts = {};
@@ -836,6 +912,7 @@
       /* 匯出／下載暫存的快照必須保留每張畫板各自的 px 座標；不能把
          最後回覆的一張再次當成連動來源，回頭擠壓其他已排好的商品。 */
       if(isLayoutSnapshotUpdate(d)) return;
+      _bnFamLastEdited[productLayoutFamily(key)] = key;
       if(productLayoutSyncEligible(key)) syncProductLayoutToPairs(p, key, d.layout);
       /* 也保留最後一次實際畫布座標，方便舊版 JSON 或單版位還原 */
       p.x = d.layout.left; p.y = d.layout.top; p.width = d.layout.width; p.height = d.layout.height;
@@ -948,7 +1025,13 @@
           broadcast({type:'bn-logos',logos:window._bnLogos});
           syncLogoLayoutSelection();
         };})(lg.id));
-        row.appendChild(img);row.appendChild(name);row.appendChild(moveWrap);row.appendChild(editBtn);row.appendChild(btn);
+        var swapLogoBtn=document.createElement('button');swapLogoBtn.textContent='更換';
+        swapLogoBtn.title='換成另一張 LOGO（欄位與順序不變，需重新設定方／橫與位置）';
+        swapLogoBtn.addEventListener('click',(function(lid){return function(e){
+          e.stopPropagation();
+          bnPickImageFile(function(f){ replaceLogoImage(lid,f); });
+        };})(lg.id));
+        row.appendChild(img);row.appendChild(name);row.appendChild(moveWrap);row.appendChild(editBtn);row.appendChild(swapLogoBtn);row.appendChild(btn);
         list.appendChild(row);
       });
       /* drop 按鈕狀態 */
@@ -959,8 +1042,10 @@
 
     /* 懶載入 LOGO 浮動編輯器外掛，上傳流程跟工具列「編輯」按鈕共用。 */
     function ensureLogoPlateEditor(){
-      if(window.BNLogoPlateEditor) return Promise.resolve();
-      return loadScriptOnce('js/logo-plate-editor-plugin.js?v=20261222-band2');
+      var p1 = window.BNLogoPlateEditor ? Promise.resolve() : loadScriptOnce('js/logo-plate-editor-plugin.js?v=20261230-oldtrim');
+      /* 編輯視窗要用裁邊演算法替舊暫存補建議範圍，先確保它載入（失敗也不擋編輯視窗） */
+      var p2 = window.BNLogoTrim ? Promise.resolve() : loadScriptOnce('js/logo-autotrim-plugin.js?v=20261221-logo-manual-scale')['catch'](function(){});
+      return Promise.all([p1, p2]).then(function(){});
     }
 
     /* 工具列「編輯」按鈕：開啟浮動視窗（方形／橫式、加圓邊和底色、滾輪縮放拖曳）。
@@ -1327,6 +1412,8 @@
       broadcast({type:'bn-character-visibility', hasChar: productLimitActive(), maxVisible:maxVisible, visibleIds:visibleIds,
         /* 向下相容：topId 給還沒更新的舊版 layout-runtime.js 當備援 */
         topId: visibleIds.length ? visibleIds[0] : null});
+      /* 首頁LOGO牆／Campaign Card 的可選商品／人物清單跟著曝光資源上有出現的那幾品更新 */
+      try{ if(typeof window._bnSendAllSlotPicks === 'function') window._bnSendAllSlotPicks(); }catch(_){ }
       broadcastCharacterPairOrder();
     }
     /* 只換圖片內容（去背/裁切/擦除/影子編輯完成後用），完全不動人物圖目前的
@@ -1599,7 +1686,7 @@
           id: prev ? prev.id : ((isEndorserSignSlot(slotKey) ? 'endorser_sign_' : 'endorser_photo_') + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
           src: trimmed.src, baseSrc: trimmed.src, ratio: trimmed.ratio || 1,
           name: name || ENDORSER_LABEL[slotKey],
-          aboveMain: prev ? prev.aboveMain === true : false, /* 預設在商品後面（同 MSBN） */
+          aboveMain: prev ? prev.aboveMain === true : true, /* 新上傳預設在商品前面（已存的前後設定、換圖都照舊） */
           layouts: {},  /* 換圖回到預設位置 */
           meta: {rotate:0, baseSrc:trimmed.src}
         };
@@ -1736,7 +1823,7 @@
     });
     /* 小字位置跟代言人照、簽名檔同一套連動（HBN 主要指標、LPBN 第二指標，其他版位自動配合）。 */
     function syncEndorserNoteLayoutToPairs(sourceBnid, layout, index){
-      if(!layout || !productLayoutSyncEligible(sourceBnid) || !productLayoutIsLocked(sourceBnid)) return;
+      if(!layout || !productLayoutSyncEligible(sourceBnid)) return;
       var n = endorserNoteState(index);
       endorserSyncTargets(sourceBnid).forEach(function(tid){
         var cloned = JSON.parse(JSON.stringify(layout));
@@ -1913,8 +2000,17 @@
       var rmBtn = document.createElement('button'); rmBtn.textContent = '移除'; rmBtn.className = 'rm';
       rmBtn.addEventListener('click', function(){
         window[slotKey] = null;
+        /* 代言人小字跟代言人照綁在一起（沒有照片就沒有小字輸入框）：移除照片時小字也一起清掉 */
+        var noteIdx = slotKey === '_bnEndorserPhoto' ? 1 : (slotKey === '_bnEndorserPhoto2' ? 2 : 0);
+        if(noteIdx){ var ns = endorserNoteState(noteIdx); ns.text = ''; ns.layouts = {}; }
+        /* 同一位人物的簽名檔也一起移除 */
+        var signKey = noteIdx === 1 ? '_bnEndorserSign' : (noteIdx === 2 ? '_bnEndorserSign2' : '');
+        var hadSign = !!(signKey && window[signKey]);
+        if(hadSign) window[signKey] = null;
         renderEndorserUI();
         broadcastEndorser(slotKey);
+        if(hadSign) broadcastEndorser(signKey);
+        if(noteIdx) broadcastEndorserNote(noteIdx);
         markStateDirty();
       });
       row.appendChild(rmBtn);
@@ -2049,23 +2145,31 @@
         renderEndorserNoteUI(index); broadcastEndorserNote(index); markStateDirty();
       });
     }
+    /* 代言人照上傳鈕：2 張滿了，或品數已滿（商品 1 品＋代言人照 1.5 品，合計 3.5 品）就鎖定 */
+    function updateEndorserPhotoBtn(){
+      var photoBtn = document.getElementById('bn-endorser-photo-btn');
+      if(!photoBtn) return;
+      var slotsFull = !firstEmptyEndorserSlot('photo');
+      var budgetFull = !slotsFull && !canAddEndorserPhoto();
+      var photoFull = slotsFull || budgetFull;
+      var photoHasAny = !!(window._bnEndorserPhoto || window._bnEndorserPhoto2);
+      photoBtn.textContent = slotsFull ? '代言人照已達上限' :
+        (budgetFull ? '代言人照已達上限' :
+        (photoHasAny ? '＋ 新增' : '＋ 上傳代言人照'));
+      photoBtn.classList.toggle('has-img', photoHasAny);
+      photoBtn.disabled = photoFull;
+      photoBtn.style.opacity = photoFull ? '0.4' : '1';
+      photoBtn.style.cursor = photoFull ? 'not-allowed' : 'pointer';
+    }
     function renderEndorserUI(){
+      updateProdUploadBtn();
       var photoBtn = document.getElementById('bn-endorser-photo-btn');
       var signBtn = document.getElementById('bn-endorser-sign-btn');
       var note1Wrap = document.getElementById('bn-endorser-note-wrap1');
       if(note1Wrap) note1Wrap.style.display = window._bnEndorserPhoto ? '' : 'none';
       var note2Wrap = document.getElementById('bn-endorser-note-wrap2');
       if(note2Wrap) note2Wrap.style.display = window._bnEndorserPhoto2 ? '' : 'none';
-      if(photoBtn){
-        var photoFull = !firstEmptyEndorserSlot('photo');
-        var photoHasAny = !!(window._bnEndorserPhoto || window._bnEndorserPhoto2);
-        photoBtn.textContent = photoFull ? '代言人照已達上限（2 張）' :
-          (photoHasAny ? '＋ 新增第 2 張代言人照' : '＋ 上傳代言人照');
-        photoBtn.classList.toggle('has-img', photoHasAny);
-        photoBtn.disabled = photoFull;
-        photoBtn.style.opacity = photoFull ? '0.4' : '1';
-        photoBtn.style.cursor = photoFull ? 'not-allowed' : 'pointer';
-      }
+      updateEndorserPhotoBtn();
       if(signBtn){
         var signFull = !firstEmptyEndorserSlot('sign');
         var signHasAny = !!(window._bnEndorserSign || window._bnEndorserSign2);
@@ -2079,8 +2183,31 @@
       }
       var list = document.getElementById('bn-endorser-list');
       if(list){
+        /* 小字輸入框先放回固定位置（避免清空卡片時被一起刪掉、事件消失），再依人物分卡片 */
+        var park = document.getElementById('bn-endorser-hint');
+        [note1Wrap, note2Wrap].forEach(function(w){ if(w && park && park.parentNode) park.parentNode.insertBefore(w, park); });
         list.innerHTML = '';
-        ENDORSER_SLOTS.forEach(function(slotKey){ if(window[slotKey]) list.appendChild(buildEndorserRowEl(slotKey)); });
+        [[1, '_bnEndorserPhoto', '_bnEndorserSign', note1Wrap], [2, '_bnEndorserPhoto2', '_bnEndorserSign2', note2Wrap]].forEach(function(g){
+          if(!window[g[1]] && !window[g[2]]) return;
+          var card = document.createElement('div');
+          card.className = 'bn-endorser-card';
+          card.style.cssText = 'border:1px solid rgba(168,85,247,.4);border-radius:8px;margin-bottom:10px;overflow:hidden;';
+          var head = document.createElement('div');
+          head.textContent = '人物 ' + g[0];
+          head.style.cssText = 'padding:5px 10px;font-size:12px;font-weight:600;color:#7c4dcc;background:rgba(168,85,247,.08);';
+          card.appendChild(head);
+          var body = document.createElement('div');
+          body.style.cssText = 'padding:8px 10px;display:flex;flex-direction:column;gap:8px;';
+          [g[1], g[2]].forEach(function(slotKey){ if(window[slotKey]) body.appendChild(buildEndorserRowEl(slotKey)); });
+          if(g[3] && window[g[1]]){
+            g[3].style.marginTop = '0';
+            g[3].style.paddingTop = '8px';
+            g[3].style.borderTop = '1px solid rgba(128,128,128,.18)';
+            body.appendChild(g[3]);
+          }
+          card.appendChild(body);
+          list.appendChild(card);
+        });
       }
       var hint = document.getElementById('bn-endorser-hint');
       if(hint) hint.classList.toggle('on', hasEndorserImage());
@@ -2214,16 +2341,16 @@
         '  <input type="file" id="bn-endorser-sign-inp" accept="image/*" style="display:none">',
         '  <div class="bn-prod-list" id="bn-endorser-list"></div>',
         '  <div class="bn-endorser-note-wrap" id="bn-endorser-note-wrap1" style="display:none">',
-        '    <label for="bn-endorser-note-inp"><span>代言人小字 1</span><span id="bn-endorser-note-count" class="bn-endorser-note-count">最多 10 字（兩排）</span></label>',
+        '    <label for="bn-endorser-note-inp"><span>代言人小字</span><span id="bn-endorser-note-count" class="bn-endorser-note-count">最多 10 字（兩排）</span></label>',
         '    <textarea id="bn-endorser-note-inp" rows="2" data-limit="10" placeholder="最多 10 字，每排 5 字（Enter 換第二排）"></textarea>',
         '    <div class="bn-endorser-note-color"><span>字色</span><button type="button" id="bn-endorser-note-auto" class="on" title="依小字底下的顏色自動用黑字或白字（同 MSBN）">自動黑白</button><input type="color" id="bn-endorser-note-color" value="#111827" title="手動指定字色"></div>',
         '  </div>',
         '  <div class="bn-endorser-note-wrap" id="bn-endorser-note-wrap2" style="display:none">',
-        '    <label for="bn-endorser-note-inp2"><span>代言人小字 2</span><span id="bn-endorser-note-count2" class="bn-endorser-note-count">最多 10 字（兩排）</span></label>',
+        '    <label for="bn-endorser-note-inp2"><span>代言人小字</span><span id="bn-endorser-note-count2" class="bn-endorser-note-count">最多 10 字（兩排）</span></label>',
         '    <textarea id="bn-endorser-note-inp2" rows="2" data-limit="10" placeholder="最多 10 字，每排 5 字（Enter 換第二排）"></textarea>',
         '    <div class="bn-endorser-note-color"><span>字色</span><button type="button" id="bn-endorser-note-auto2" class="on" title="依小字底下的顏色自動用黑字或白字（同 MSBN）">自動黑白</button><input type="color" id="bn-endorser-note-color2" value="#111827" title="手動指定字色"></div>',
         '  </div>',
-        '  <div id="bn-endorser-hint" class="bn-endorser-hint">商品、代言人照（最多 2 張，各算 1 品）合計最多顯示 3 品；簽名檔（最多 2 張）、代言人小字不占品數。代言人照、簽名檔最多各上傳 2 張。只放在 ddcard、IG、HBN、LPBN、Coin、FB POST、SCBN、活動總覽、SBA、AMS。代言人照、簽名檔、小字各自拖曳；其他版位比照各版位的％連動。</div>',
+        '  <div id="bn-endorser-hint" class="bn-endorser-hint">商品算 1 品、代言人照（最多 2 張）算 1.5 品，合計最多 3.5 品，滿了就無法再上傳；簽名檔（最多 2 張）、代言人小字不占品數。代言人照、簽名檔最多各上傳 2 張。只放在 ddcard、IG、HBN、LPBN、Coin、FB POST、SCBN、活動總覽、SBA、AMS。代言人照、簽名檔、小字各自拖曳；其他版位比照各版位的％連動。</div>',
         '</div>',
         '<div class="s-section" style="margin-top:8px">背景圖</div>',
         '<div class="bn-section">',
@@ -2397,7 +2524,7 @@
         /* 2026-11-14：上傳 LOGO 後版位會換成同系列的另一張（例如 HBN_橫式LOGO → HBN_方式LOGO），
            背景狀態是照版位存的，新版位就回到預設、看起來像「背景調整被重置」。
            新版位還沒被手動調整過時，沿用同系列版位手動調好的縮放／位置。 */
-        if(!st._userEdited){
+        if(!st._userEdited || !st.src){
           var sib = findBgVariantSibling(String(id), ifrEl);
           if(sib){
             ['src','fit','sizeBasis','positionMode','scale','x','y','slab'].forEach(function(k){ if(sib[k] !== undefined) st[k] = sib[k]; });
@@ -2667,15 +2794,16 @@
         var key = bgVariantKey(id);
         if(!key) return null;
         var orient = getBgLayoutOrientation(id, ifrEl);
-        var found = null;
-        Object.keys(_bgStates).some(function(other){
-          if(String(other) === String(id)) return false;
+        var found = null, foundAny = null;
+        Object.keys(_bgStates).forEach(function(other){
+          if(String(other) === String(id)) return;
           var o = _bgStates[other];
-          if(!o || !o._userEdited || !o.src || bgVariantKey(other) !== key) return false;
-          if(o._orient && o._orient !== orient) return false;
-          found = o; return true;
+          if(!o || !o.src || bgVariantKey(other) !== key) return;
+          if(o._orient && o._orient !== orient) return;
+          if(o._userEdited){ if(!found) found = o; }
+          else if(!foundAny) foundAny = o;
         });
-        return found;
+        return found || foundAny;
       }
       function bgLayoutLinked(id){
         try{ return typeof window._bnIsProductLayoutLocked === 'function' ? !!window._bnIsProductLayoutLocked(String(id)) : false; }catch(_){ return false; }
@@ -2706,7 +2834,43 @@
       }
       /* 版位連動中的其他版位（同方向背景）跟著做同樣的調整：縮放等比例、位置同樣位移量、原尺寸／填滿同步。
          各版位原本的預設位置（例如 SCBN、FB_POST 的特殊擺法）不會被蓋掉，只疊加這次的變化量。 */
+      /* 同一個版位的方／橫（無 LOGO）變體（例如 HBN_橫式LOGO 與 HBN_方式LOGO）背景一定同步，
+         不受「版位連動」開關影響、也不管那個變體現在有沒有顯示：畫面一次只出現一種，之後換成另一種時
+         背景大小／位置要跟現在一樣。畫布尺寸相同就直接複製數值，不同才套用這次的變化量。 */
+      function syncBgToVariants(sourceId, sourceIfr, st, pre){
+        var key = bgVariantKey(sourceId);
+        var done = {};
+        if(!key) return done;
+        var orient = getBgLayoutOrientation(sourceId, sourceIfr);
+        var srcSize = getLayoutCanvasSize(sourceId);
+        var ratio = pre.scale ? Number(st.scale)/pre.scale : 1;
+        var dx = Number(st.x) - pre.x, dy = Number(st.y) - pre.y;
+        Object.keys(_bgStates).forEach(function(tid){
+          if(String(tid) === String(sourceId) || bgVariantKey(tid) !== key) return;
+          var t = _bgStates[tid];
+          if(!t || !t.src || !!t.slab !== !!st.slab) return;
+          var tIfr = document.getElementById('iframe-' + tid);
+          if(isNoImageBackgroundLayout(tid, tIfr)) return;
+          if(t._orient && st._orient && t._orient !== st._orient) return;
+          if(tIfr && getBgLayoutOrientation(tid, tIfr) !== orient) return;
+          var tSize = getLayoutCanvasSize(tid);
+          var sameSize = srcSize.w > 0 && srcSize.h > 0 && Math.abs(srcSize.w - tSize.w) < 1 && Math.abs(srcSize.h - tSize.h) < 1;
+          if(sameSize){
+            ['fit','sizeBasis','positionMode','scale','x','y'].forEach(function(k){ if(st[k] !== undefined) t[k] = st[k]; });
+          }else{
+            if(st.fit !== pre.fit || st.sizeBasis !== pre.sizeBasis){ t.fit = st.fit; t.sizeBasis = st.sizeBasis; }
+            if(ratio !== 1) t.scale = Math.max(1, Math.min(700, Math.round(Number(t.scale) * ratio)));
+            t.x = Math.max(-100, Math.min(200, Number(t.x) + dx));
+            t.y = Math.max(-100, Math.min(200, Number(t.y) + dy));
+          }
+          t._initialized = true; t._userEdited = true; t._orient = st._orient || t._orient;
+          done[String(tid)] = true;
+          if(tIfr) bgBroadcastOne(String(tid));
+        });
+        return done;
+      }
       function propagateBgEdit(sourceId, sourceIfr, st, pre){
+        var variantDone = syncBgToVariants(sourceId, sourceIfr, st, pre);
         if(!bgLayoutLinked(sourceId)) return;
         var orient = getBgLayoutOrientation(sourceId, sourceIfr);
         var ratio = pre.scale ? Number(st.scale)/pre.scale : 1;
@@ -2715,7 +2879,7 @@
         if(!fitChanged && ratio === 1 && !dx && !dy) return;
         document.querySelectorAll('.preview-block iframe').forEach(function(tIfr){
           var tid = getIfrBnid(tIfr);
-          if(!tid || String(tid) === String(sourceId)) return;
+          if(!tid || String(tid) === String(sourceId) || variantDone[String(tid)]) return;
           if(isNoImageBackgroundLayout(tid, tIfr) || !bgLayoutLinked(tid)) return;
           var t = _bgStates[tid];
           if(!t || !t.src || !!t.slab !== !!st.slab) return;
@@ -2729,8 +2893,165 @@
         });
       }
 
+      /* ══ 首頁LOGO牆／Campaign Card：版位內容選擇面板（選要放哪顆 LOGO、哪個商品）══
+         沒有選擇（或選的已被刪除）就維持原本規則：有工單資料用工單，否則第 1 顆 LOGO＋主品。
+         選擇只記在這兩個版位各自一份（window._bnSlotPicks，存進暫存的 slotPicks），不影響其他版位。 */
+      window._bnSlotPicks = window._bnSlotPicks || {};
+      function slotPickKeyOf(id, ifrEl){
+        var src = '';
+        try{ src = decodeURIComponent(String((ifrEl && (ifrEl.getAttribute('src') || ifrEl.src)) || '')); }catch(_){ }
+        var all = getLayoutNameById(id) + ' ' + src;
+        if(/campaign[_\s-]*card/i.test(all)) return 'campaigncard';
+        if(/首頁LOGO牆/i.test(all)) return 'logowall';
+        return '';
+      }
+      function sendSlotPick(id, ifrEl){
+        var key = slotPickKeyOf(id, ifrEl);
+        if(!key) return;
+        var msgPick = JSON.parse(JSON.stringify(window._bnSlotPicks[key] || {}));
+        msgPick.allowed = slotPickItems(key).prods.map(function(x){ return String(x.id); });
+        broadcastTo(id, {type:'bn-slot-pick', pick: msgPick});
+      }
+      window._bnSendSlotPick = function(id){ sendSlotPick(id, document.getElementById('iframe-' + id)); };
+      window._bnSendAllSlotPicks = function(){
+        document.querySelectorAll('.preview-block iframe').forEach(function(f){
+          var fid = getIfrBnid(f);
+          if(fid) sendSlotPick(fid, f);
+        });
+      };
+      function slotPickItems(key){
+        var assets = (key === 'campaigncard' && window._bnCampaignCardAssets) || {};
+        var logos = [], prods = [];
+        if(assets.logo && assets.logo.src) logos.push({id:'wo', src:assets.logo.src, label:'工單', wo:true});
+        (window._bnLogos || []).forEach(function(l, i){ if(l && l.src) logos.push({id:l.id, src:l.src, label:String(i + 1)}); });
+        if(assets.product && assets.product.src) prods.push({id:'wo', src:assets.product.src, label:'工單', wo:true});
+        /* 只列曝光資源上「有出現」的商品（有代言人照時商品會被限制件數）＋人物（代言人照） */
+        var shownProducts = (window._bnProducts || []).slice().sort(function(a, b){ return (a.zOrder || 0) - (b.zOrder || 0); })
+          .slice(0, getMaxProductsVisible());
+        shownProducts.sort(function(a, b){ return (Number(a.position) || 0) - (Number(b.position) || 0); });
+        shownProducts.forEach(function(p, i){
+          if(!p || !(p.baseSrc || p.src)) return;
+          var isMain = (Number(p.position) || 0) === 0;
+          prods.push({id:p.id, src:p.baseSrc || p.src, label:isMain ? '主' : String(i + 1), main:isMain});
+        });
+        ['_bnEndorserPhoto', '_bnEndorserPhoto2'].forEach(function(slotKey, i){
+          var ph = window[slotKey];
+          if(ph && ph.src) prods.push({id:'endorser:' + slotKey, src:ph.src, label:'人物' + (i + 1), person:true});
+        });
+        return {logos:logos, prods:prods};
+      }
+      function slotPickBuildPanels(){
+        document.querySelectorAll('.preview-block').forEach(function(block){
+          if(block.querySelector('.bn-slot-pick-panel')) return;
+          var ifrEl = block.querySelector('iframe');
+          if(!ifrEl) return;
+          var id = getIfrBnid(ifrEl);
+          if(!id) return;
+          var key = slotPickKeyOf(id, ifrEl);
+          if(!key) return;
+
+          var panel = document.createElement('div');
+          panel.className = 'bn-slot-pick-panel';
+          panel.style.cssText = [
+            'position:fixed;width:150px;',
+            'background:#FFFFFF;border:1px solid #DDE3E1;border-radius:8px;',
+            'padding:8px;font-size:11px;color:#5B6A67;',
+            'display:none;z-index:10000;',
+            'box-shadow:0 4px 16px rgba(20,40,35,.18);'
+          ].join('');
+
+          function updatePos(){
+            if(panel.style.display === 'none') return;
+            var br = block.getBoundingClientRect();
+            var ph = panel.offsetHeight || 160;
+            var py = window.innerHeight / 2 - ph / 2;
+            py = Math.max(br.top, Math.min(py, br.bottom - ph));
+            panel.style.left = (br.right + 8) + 'px';
+            panel.style.top = py + 'px';
+          }
+          window.addEventListener('scroll', updatePos, true);
+
+          function thumb(item, selected, kind){
+            var b = document.createElement('button');
+            b.type = 'button';
+            b.title = item.wo ? '使用工單帶入的內容' : (kind === 'logo' ? 'LOGO ' : '商品 ') + item.label;
+            b.setAttribute('aria-label', b.title);
+            b.setAttribute('aria-pressed', selected ? 'true' : 'false');
+            b.style.cssText = 'position:relative;width:34px;height:34px;padding:2px;border-radius:6px;cursor:pointer;background:#fff;' +
+              'border:1px solid ' + (selected ? '#357872' : '#DDE3E1') + ';' + (selected ? 'outline:2px solid #357872;outline-offset:1px;' : '');
+            var im = document.createElement('img');
+            im.src = item.src; im.alt = '';
+            im.style.cssText = 'width:100%;height:100%;object-fit:contain;display:block;pointer-events:none;';
+            b.appendChild(im);
+            if(item.wo || item.main || item.person){
+              var tag = document.createElement('span');
+              tag.textContent = item.wo ? '工單' : (item.person ? '人' : '主');
+              tag.style.cssText = 'position:absolute;right:-2px;bottom:-2px;font-size:8px;line-height:1;padding:2px 3px;border-radius:4px;color:#fff;background:#357872;';
+              b.appendChild(tag);
+            }
+            return b;
+          }
+          function render(){
+            var items = slotPickItems(key);
+            var pick = window._bnSlotPicks[key] || {};
+            var assets = (key === 'campaigncard' && window._bnCampaignCardAssets) || {};
+            /* 目前實際使用的：選的不存在就用預設（工單 → 第 1 顆／主品） */
+            function has(list, v){ return list.some(function(x){ return String(x.id) === String(v); }); }
+            var curLogo = pick.logo && has(items.logos, pick.logo) ? pick.logo
+              : (assets.logo && assets.logo.src ? 'wo' : (items.logos[0] && items.logos[0].id));
+            var mainProd = items.prods.filter(function(x){ return x.main; })[0] || items.prods[0];
+            var curProd = pick.product && has(items.prods, pick.product) ? pick.product
+              : (assets.product && assets.product.src ? 'wo' : (mainProd && mainProd.id));
+            panel.innerHTML = '<div style="font-weight:800;font-size:11.5px;margin-bottom:6px;color:#357872">版位內容</div>' +
+              '<div style="margin-bottom:4px">LOGO</div><div class="sp-logos" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>' +
+              '<div style="margin-bottom:4px">商品</div><div class="sp-prods" style="display:flex;gap:6px;flex-wrap:wrap"></div>';
+            var lw = panel.querySelector('.sp-logos'), pw = panel.querySelector('.sp-prods');
+            if(!items.logos.length) lw.textContent = '尚未上傳 LOGO';
+            if(!items.prods.length) pw.textContent = '尚未上傳商品';
+            items.logos.forEach(function(it){
+              var b = thumb(it, String(it.id) === String(curLogo), 'logo');
+              b.addEventListener('click', function(){ choose('logo', it.id); });
+              lw.appendChild(b);
+            });
+            items.prods.forEach(function(it){
+              var b = thumb(it, String(it.id) === String(curProd), 'product');
+              b.addEventListener('click', function(){ choose('product', it.id); });
+              pw.appendChild(b);
+            });
+          }
+          function choose(field, value){
+            var cur = window._bnSlotPicks[key] ? JSON.parse(JSON.stringify(window._bnSlotPicks[key])) : {};
+            cur[field] = value;
+            window._bnSlotPicks[key] = cur;
+            sendSlotPick(id, ifrEl);
+            render();
+            markStateDirty();
+          }
+
+          var hideTimer = null;
+          function show(){
+            clearTimeout(hideTimer);
+            render();
+            panel.style.display = 'block';
+            updatePos();
+          }
+          function hide(){
+            clearTimeout(hideTimer);
+            hideTimer = setTimeout(function(){ panel.style.display = 'none'; }, 300);
+          }
+          block.style.position = 'relative';
+          block.addEventListener('mouseenter', show);
+          block.addEventListener('mouseleave', hide);
+          panel.addEventListener('mouseenter', function(){ clearTimeout(hideTimer); });
+          panel.addEventListener('mouseleave', hide);
+          block.appendChild(panel);
+          sendSlotPick(id, ifrEl);
+        });
+      }
+
       /* skipExisting：懶載入版位就緒時只補建新面板，不重送其他版位的背景 */
       function buildBgPanels(skipExisting){
+        try{ slotPickBuildPanels(); }catch(err){ console.warn('[bn-editor] 版位內容選擇面板建立失敗', err); }
         document.querySelectorAll('.preview-block').forEach(function(block){
           if(block.querySelector('.bn-bg-panel')) {
             if(skipExisting) return;
@@ -2748,6 +3069,8 @@
           if(!id) return;
           /* 2026-11-14：首頁LOGO牆等固定白底、不吃背景圖的版位，也不需要「背景圖調整」面板 */
           if(isNoImageBackgroundLayout(id, ifrEl)) return;
+          /* Campaign Card 是固定紅底、沒有背景圖，右側改放「版位內容」選擇面板 */
+          if(slotPickKeyOf(id, ifrEl) === 'campaigncard') return;
 
           var panel = document.createElement('div');
           panel.className = 'bn-bg-panel';
@@ -3223,7 +3546,7 @@
         '      <div class="bn-modal-drop" id="bn-mdrop">',
         '        <div style="font-size:22px;margin-bottom:4px">🖼️</div>',
         '        <div style="font-size:13px;font-weight:700;color:#dde3f0">拖曳或點擊選取圖片</div>',
-        '        <p style="margin:4px 0 0;font-size:11px">最多3張，可多選</p>',
+        '        <p id="bn-mmax-hint" style="margin:4px 0 0;font-size:11px">最多3張，可多選</p>',
         '        <input id="bn-mfinp" type="file" accept="image/*" multiple>',
         '      </div>',
         '      <div class="bn-preview-grid" id="bn-mpgrid"></div>',
@@ -3277,6 +3600,9 @@
 
     function openModal(){
       if(productOptionsTourState)return;
+      /* 可上傳的商品張數跟著代言人照占用的品數（0 張照片＝3、1 張＝2、2 張＝0） */
+      MAX_PROD=Math.max(1,Math.min(3,getMaxProductsVisible()));
+      var maxHint=document.getElementById('bn-mmax-hint'); if(maxHint) maxHint.textContent='最多'+MAX_PROD+'張，可多選';
       staged=window._bnProducts.map(function(p){return{src:p.src,name:p.name,ratio:p.ratio,fromExisting:true,id:p.id,baseSrc:p.baseSrc,meta:p.meta?JSON.parse(JSON.stringify(p.meta)):undefined};});
       heroIdx=0; rankOrder=null; currentStep=1;
       renderPreview(); updateLimit(); showStep(1);
@@ -3373,8 +3699,8 @@
       var el=document.getElementById('bn-mlimit');
       var n=staged.length;
       if(n>MAX_PROD){el.style.color='#f5a623';el.textContent='目前 '+n+' 張，請移除 '+(n-MAX_PROD)+' 張才可繼續';}
-      else if(n===MAX_PROD){el.style.color='#4a90e2';el.textContent='✓ 已選 3 張，可繼續下一步';}
-      else if(n>0){el.style.color='#687090';el.textContent='已選 '+n+' 張（最多3張）';}
+      else if(n===MAX_PROD){el.style.color='#4a90e2';el.textContent='✓ 已選 '+MAX_PROD+' 張，可繼續下一步';}
+      else if(n>0){el.style.color='#687090';el.textContent='已選 '+n+' 張（最多'+MAX_PROD+'張）';}
       else{el.textContent='';}
       var btn=document.getElementById('bn-mnext');
       if(btn&&currentStep===1){var ok=n>0&&n<=MAX_PROD;btn.disabled=!ok;}
@@ -3601,10 +3927,11 @@
     function updateProdUploadBtn(){
       var btn=document.getElementById('bn-prod-open-btn');
       if(!btn)return;
-      var full=(window._bnProducts||[]).length>=MAX_PROD;
+      var full=!canAddProduct();
       if(full){
         if(!btn.classList.contains('at-cap'))btn.dataset.bnLabel=btn.textContent;
-        btn.textContent='商品圖已達上限（'+MAX_PROD+' 張）';
+        var allowedProducts=getMaxProductsVisible();
+        btn.textContent='商品圖已達上限';
       }else if(btn.classList.contains('at-cap')&&btn.dataset.bnLabel){
         btn.textContent=btn.dataset.bnLabel;
       }
@@ -3615,6 +3942,7 @@
     }
     function renderProdList(){
       updateProdUploadBtn();
+      try{ updateEndorserPhotoBtn(); }catch(_){ }
       var list=document.getElementById('bn-prod-list');
       if(!list)return;
       list.innerHTML='';
@@ -3744,6 +4072,13 @@
           },250);
         };})(p.id));
 
+        var swapBtn=document.createElement('button');swapBtn.textContent='更換';
+        swapBtn.title='換成另一張圖，位置、大小、前後順序都沿用';
+        swapBtn.addEventListener('click',(function(pid){return function(e){
+          e.stopPropagation();
+          bnPickImageFile(function(f){ replaceProductImage(pid,f); });
+        };})(p.id));
+
         var rmBtn=document.createElement('button');rmBtn.textContent='移除';rmBtn.className='rm';
         rmBtn.addEventListener('click',function(){
           window._bnProducts=window._bnProducts.filter(function(x){return x.id!==p.id;});
@@ -3819,7 +4154,7 @@
         moveWrap.appendChild(upBtn);
         moveWrap.appendChild(downBtn);
 
-        row.appendChild(img);row.appendChild(infoWrap);row.appendChild(moveWrap);row.appendChild(editBtn);row.appendChild(shadowBtn);row.appendChild(rotWrap);row.appendChild(rmBtn);
+        row.appendChild(img);row.appendChild(infoWrap);row.appendChild(moveWrap);row.appendChild(editBtn);row.appendChild(shadowBtn);row.appendChild(rotWrap);row.appendChild(swapBtn);row.appendChild(rmBtn);
         return row;
     }
 
@@ -4063,6 +4398,90 @@
         return;
       }
       doOpenEditor(pid);
+    }
+
+    /* ══ 更換圖片（商品／LOGO 共用的選檔） ══ */
+    function bnPickImageFile(cb){
+      var inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = 'image/*'; inp.style.display = 'none';
+      inp.addEventListener('change', function(){
+        var f = inp.files && inp.files[0];
+        if(inp.parentNode) inp.parentNode.removeChild(inp);
+        if(f) cb(f);
+      });
+      document.body.appendChild(inp);
+      inp.click();
+    }
+
+    /* 更換商品圖：不刪除、不重新上傳，所有版位沿用原本的位置、大小、前後順序與主／配品角色，
+       只換成新圖（新圖裡的商品本體對齊原本的外框）。舊圖上做過的裁切／去背／擦除／旋轉不會帶到新圖，
+       貼地影子的設定（開關、角度、顏色）沿用，新圖自動重新合成。 */
+    async function replaceProductImage(pid, file){
+      var p = window._bnProducts.find(function(x){ return x.id === pid; });
+      if(!p || !file) return;
+      try{
+        var srcData = await readFile(file);
+        var img = await loadImg(srcData);
+        var trimmed = autoTrim(img);
+        var oldShadow = (p.meta && p.meta.groundShadow) ? JSON.parse(JSON.stringify(p.meta.groundShadow)) : null;
+        var np = {src: trimmed.src, baseSrc: trimmed.src, ratio: trimmed.ratio, meta: {rotate: 0}};
+        if(!window._bnGroundShadow){
+          try{ await loadScriptOnce('js/bn-shadow-plugin.js?v=20261223-manualcolor'); }catch(err){ console.warn('[bn-editor] 影子外掛載入失敗', err); }
+        }
+        if(window._bnGroundShadow){
+          try{ await window._bnGroundShadow.applyToProduct(np, oldShadow || window._bnGroundShadow.DEFAULT); }
+          catch(err){ console.warn('[bn-editor] 更換商品：影子合成失敗', err); np.src = trimmed.src; }
+        }
+        p.src = np.src; p.baseSrc = np.baseSrc; p.ratio = np.ratio;
+        p.name = file.name || p.name;
+        p.meta = np.meta;
+        broadcast({type:'bn-product-update-image', id:p.id, src:p.src, ratio:p.ratio,
+          productRect:p.meta && p.meta.productRect, preserveFrame:true, rotate:0});
+        renderProdList();
+        markStateDirty();
+      }catch(err){
+        BnDialog.alert('更換商品圖失敗，請換一張圖片再試');
+      }
+    }
+
+    /* 更換 LOGO：沿用同一個 LOGO 欄位（順序、首頁LOGO牆／Campaign Card 選的 LOGO 都不變），
+       圖片換成新的，要重新在編輯視窗設定方／橫、裁切與位置，確認後各版位的 LOGO 位置依新圖重排。 */
+    function replaceLogoImage(lid, file){
+      var old = window._bnLogos.find(function(x){ return x.id === lid; });
+      if(!old || !file) return;
+      readFile(file).then(function(srcData){
+        return Promise.all([logoAutoTrimInfo(srcData), loadImg(srcData)['catch'](function(){ return null; })]).then(function(results){
+          var lg = {id: old.id, src: srcData, uploadSrc: srcData};
+          if(results[1] && results[1].naturalWidth && results[1].naturalHeight) lg.ratio = results[1].naturalWidth / results[1].naturalHeight;
+          applyLogoTrimInfo(lg, results[0]);
+          if(!lg.shape) lg.shape = logoShapeOf(lg.ratio);
+          return ensureLogoPlateEditor().then(function(){
+            window.BNLogoPlateEditor.open(lg, {
+              onConfirm: function(result){
+                lg.shape = result.shape;
+                lg.plate = result.plate;
+                lg.editorPosition = result.editorPosition || null;
+                if(result.src) lg.src = result.src;
+                if(result.src && Number(result.ratio) > 0) lg.ratio = Number(result.ratio);
+                lg.originalSrc = result.originalSrc || lg.originalSrc;
+                lg.cropBoxNorm = result.cropBoxNorm || null;
+                if(lg.plate) lg.plateColor = logoPlateColor(lg);
+                var idx = window._bnLogos.findIndex(function(x){ return x.id === old.id; });
+                if(idx < 0) return;
+                window._bnLogos[idx] = lg;
+                window._bnLogoDataUrl = window._bnLogos[0].src;
+                refreshLogoPlate(lg).then(function(){
+                  renderLogoList();
+                  broadcast({type:'bn-logos', logos:window._bnLogos});
+                  syncLogoLayoutSelection(true);
+                  markStateDirty();
+                });
+              },
+              onCancel: function(){}
+            });
+          });
+        });
+      })['catch'](function(){ BnDialog.alert('更換 LOGO 失敗，請換一張圖片再試'); });
     }
 
     /* 開啟貼地陰影編輯器（bn-shadow-plugin.js）。套用後 p.src 已換成合成圖，就地更新版位。 */
@@ -4547,6 +4966,7 @@
         var id = getIfrBnidForExport(iframeEl);
         if(exportTextData) sendToIframe(iframeEl, {type:'bn-text', data:exportTextData});
         if(exportColorData) sendToIframe(iframeEl, {type:'bn-color', data:(window._bnFrozenColorData || exportColorData)});
+        sendToIframe(iframeEl, {type:'bn-advanced', adv:bnAdvancedClean(window._bnAdvanced)});
         if(exportLogos && exportLogos.length) sendToIframe(iframeEl, {type:'bn-logos', logos:exportLogos,
           logoLayoutById:window._bnLogoLayouts || {}});
 
@@ -4613,6 +5033,7 @@
           var id = getIfrBnidForExport(iframeEl);
           if(exportTextData) sendToIframe(iframeEl, {type:'bn-text', data:exportTextData});
           if(exportColorData) sendToIframe(iframeEl, {type:'bn-color', data:(window._bnFrozenColorData || exportColorData)});
+          sendToIframe(iframeEl, {type:'bn-advanced', adv:bnAdvancedClean(window._bnAdvanced)});
           if(exportLogos && exportLogos.length) sendToIframe(iframeEl, {type:'bn-logos', logos:exportLogos,
             logoLayoutById:window._bnLogoLayouts || {}});
           if(typeof window._bnSendBgToIframe === 'function' && id) window._bnSendBgToIframe(iframeEl, id);
@@ -5169,6 +5590,9 @@
       if(origOnReady)origOnReady(id);
       /* iframe ready 只補送素材，不重新判斷版位；避免覆蓋使用者手動勾選。 */
       setTimeout(function(){
+        broadcastTo(id,{type:'bn-advanced', adv:bnAdvancedClean(window._bnAdvanced)});
+        /* 首頁LOGO牆／Campaign Card 的 LOGO／商品選擇要比素材先到，素材進來時才會照選擇挑 */
+        if(typeof window._bnSendSlotPick === 'function') window._bnSendSlotPick(id);
         if(window._bnCampaignCardAssets){
           broadcastTo(id,{type:'bn-campaign-card-assets',assets:window._bnCampaignCardAssets});
         }
@@ -5179,7 +5603,7 @@
           broadcastTo(id,{type:'bn-logo',dataUrl:window._bnLogoDataUrl});
         }
         /* 先送 product-add，再送 zorder */
-        window._bnProducts.forEach(function(p,idx){broadcastTo(id,{type:'bn-product-add',id:p.id,src:p.src,ratio:p.ratio,name:p.name,index:idx,sizeScale:p.sizeScale,position:p.position||0,zOrder:p.zOrder||0,layoutById:p.layouts||null,layout:p.layout||null,rotate:(p.meta&&p.meta.rotate)||0,productRect:p.meta&&p.meta.productRect});});
+        window._bnProducts.forEach(function(p,idx){broadcastTo(id,{type:'bn-product-add',id:p.id,src:p.src,ratio:p.ratio,name:p.name,index:idx,sizeScale:p.sizeScale,position:p.position||0,zOrder:p.zOrder||0,layoutById:productLayoutsWithFamily(p,id),layout:p.layout||null,rotate:(p.meta&&p.meta.rotate)||0,productRect:p.meta&&p.meta.productRect});});
         setTimeout(function(){
           var order=window._bnProducts.slice().sort(function(a,b){return (a.zOrder||0)-(b.zOrder||0);}).map(function(p){return p.id;});
           broadcastTo(id,{type:'bn-product-zorder',order:order});
@@ -5214,9 +5638,86 @@
       },200);
     };
 
+    /* ── 進階設定（預設收合，全站一次生效）：關閉掛標、LOGO 之間加直線 ── */
+    window._bnAdvanced = window._bnAdvanced || {noTag:false, logoDivider:''};
+    function bnAdvancedClean(a){
+      a = a || {};
+      return {noTag:!!a.noTag, logoDivider:a.logoDivider ? 'auto' : ''};
+    }
+    function bnAdvancedCount(){
+      var a = bnAdvancedClean(window._bnAdvanced);
+      return (a.noTag ? 1 : 0) + (a.logoDivider ? 1 : 0);
+    }
+    function bnAdvancedRefreshUI(){
+      var a = bnAdvancedClean(window._bnAdvanced);
+      var el = document.getElementById('bn-adv-noTag'); if(el) el.checked = a.noTag;
+      var d = document.getElementById('bn-adv-div'); if(d) d.checked = !!a.logoDivider;
+      var badge = document.getElementById('bn-adv-badge'); var n = bnAdvancedCount();
+      if(badge){ badge.textContent = n ? ' ●' + n : ''; }
+      if(n && typeof window._bnAdvUnlockIfActive === 'function') window._bnAdvUnlockIfActive();
+    }
+    /* send(msg)：預設廣播到所有版位；先送設定、再重送 LOGO，直線才會跟著重排 */
+    window._bnApplyAdvanced = function(opts){
+      window._bnAdvanced = bnAdvancedClean(window._bnAdvanced);
+      bnAdvancedRefreshUI();
+      broadcast({type:'bn-advanced', adv:window._bnAdvanced});
+      if(window._bnLogos && window._bnLogos.length){
+        broadcast({type:'bn-logos', logos:window._bnLogos, logoLayoutById:window._bnLogoLayouts || {}});
+      }
+      if(!(opts && opts.silent)) markStateDirty();
+    };
+    function insertAdvancedUI(){
+      var scroll = document.getElementById('sidebar-scroll');
+      if(!scroll || document.getElementById('bn-advanced')) return;
+      var box = document.createElement('details');
+      box.id = 'bn-advanced';
+      box.style.cssText = 'margin:18px 0 8px;padding:8px 16px 0;border-top:1px solid #DDE3E1;';
+      box.innerHTML = '<summary style="cursor:pointer;font-size:11px;color:#9aa7a4;user-select:none;list-style:none;">進階設定<span id="bn-adv-badge" style="color:#357872;font-weight:600;"></span></summary>' +
+        '<div id="bn-adv-lock" style="padding:8px 2px 0;font-size:12px;color:#5B6A67;">' +
+        '<div style="margin-bottom:4px;">特殊活動專用，請輸入 PIN 碼</div>' +
+        '<input type="password" id="bn-adv-pin" autocomplete="off" style="width:140px;font-size:12px;border:1px solid #DDE3E1;border-radius:4px;padding:3px 6px;color:#5B6A67;">' +
+        '<span id="bn-adv-pin-err" style="margin-left:6px;font-size:11px;color:#d0021b;"></span>' +
+        '</div>' +
+        '<div id="bn-adv-body" style="display:none;padding:8px 2px 0;font-size:12px;color:#5B6A67;line-height:1.6;">' +
+        '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="bn-adv-noTag"> 關閉掛標</label>' +
+        '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-top:4px;"><input type="checkbox" id="bn-adv-div"> LOGO 間加直線</label>' +
+        '</div>';
+      var advStyle = document.createElement('style');
+      advStyle.textContent = '#bn-advanced>summary::-webkit-details-marker{display:none;}';
+      document.head.appendChild(advStyle);
+      scroll.appendChild(box);
+      var cur = bnAdvancedClean(window._bnAdvanced);
+      document.getElementById('bn-adv-noTag').addEventListener('change', function(){
+        window._bnAdvanced = bnAdvancedClean(Object.assign({}, window._bnAdvanced, {noTag:this.checked}));
+        window._bnApplyAdvanced();
+      });
+      document.getElementById('bn-adv-div').addEventListener('change', function(){
+        window._bnAdvanced = bnAdvancedClean(Object.assign({}, window._bnAdvanced, {logoDivider:this.checked ? 'auto' : ''}));
+        window._bnApplyAdvanced();
+      });
+      /* 輸入 PIN 碼（festival，不分大小寫）才顯示開關；已經有開啟的項目時直接顯示，才關得掉 */
+      function bnAdvUnlock(){
+        document.getElementById('bn-adv-lock').style.display = 'none';
+        document.getElementById('bn-adv-body').style.display = 'block';
+        window._bnAdvUnlocked = true;
+      }
+      document.getElementById('bn-adv-pin').addEventListener('input', function(){
+        var ok = String(this.value || '').trim().toLowerCase() === 'festival';
+        document.getElementById('bn-adv-pin-err').textContent = '';
+        if(ok){ this.value = ''; bnAdvUnlock(); }
+      });
+      document.getElementById('bn-adv-pin').addEventListener('keydown', function(e){
+        if(e.key === 'Enter' && String(this.value || '').trim()) document.getElementById('bn-adv-pin-err').textContent = 'PIN 碼不正確';
+      });
+      window._bnAdvUnlockIfActive = function(){ if(bnAdvancedCount() > 0 || window._bnAdvUnlocked) bnAdvUnlock(); };
+      bnAdvancedRefreshUI();
+      window._bnAdvUnlockIfActive();
+      if(cur.noTag || cur.logoDivider) box.open = true;
+    }
+
     /* ── init ── */
     function init(){
-      if(document.getElementById('sidebar-scroll')){insertLogoUI();insertProductUI();insertDownloadBar();}
+      if(document.getElementById('sidebar-scroll')){insertLogoUI();insertProductUI();insertAdvancedUI();insertDownloadBar();}
       else setTimeout(init,200);
     }
     init();

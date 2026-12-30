@@ -141,6 +141,7 @@
       return;
     }
     var file = makeFile(msg.buffer, msg.name);
+    if (msg.levelId && window.BottomLevelPreset && window.BottomLevelPreset.setLevel) window.BottomLevelPreset.setLevel(msg.levelId);
     /* 主工具 STEP 2 上傳的圖片一起帶進來，試算表填的 LOGO 圖檔名才對得到圖 */
     if (Array.isArray(msg.images)) window.BottomHostAssets = msg.images;
     /* 這是父頁提供的檔案與既有編輯狀態，不是本入口的新編輯。
@@ -242,6 +243,7 @@
       syncHostLevelControl(null, msg.levels || []);
     } else if (msg.type === "BOTTOM_LEVEL") {
       syncHostLevelControl(msg.levelId);
+      if (msg.levelId && window.BottomLevelPreset && window.BottomLevelPreset.setLevel) window.BottomLevelPreset.setLevel(msg.levelId);
       /* applyPreset:false＝只同步等級下拉，不動吸底內容（還原既有編輯時用） */
       if (msg.applyPreset !== false && applyLevelPreset(msg.levelId) && isImportPreview()) sendPreviewImage(msg);
     } else if (msg.type === "BOTTOM_STATE") {

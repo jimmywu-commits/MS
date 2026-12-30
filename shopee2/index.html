@@ -754,7 +754,7 @@ if(BN_STANDALONE){
   (function(){
     var link=document.createElement('link');
     link.id='boda-exposure-theme-css';link.rel='stylesheet';
-    link.href='../css/exposure-light.css?v=20261216-endorser-upload';
+    link.href='../css/exposure-light.css?v=20261230-lock';
     document.head.appendChild(link);
     var s=document.createElement('script');
     s.id='boda-exposure-sidebar-js';s.src='../JS/boda-exposure-sidebar.js?v=20261130-standalone';
@@ -2620,6 +2620,7 @@ function getColorData() {
   if (lockedCanvasBg) data.canvasBg = lockedCanvasBg;
   var authoritativeCanvasBg = getAuthoritativeCanvasBg();
   if (authoritativeCanvasBg) data.canvasBg = authoritativeCanvasBg;
+  data.restoredKeep = window._bnRestoredColorKeep || null;
   bnSanitizeRestrictedColorData(data);
   bnSanitizeRestrictedColorData(colorState);
   bnSanitizeRestrictedColorData(window._bnLastUserColorState);
@@ -2974,6 +2975,25 @@ function applySharedTextPalette(palette){
     v = String(v).toLowerCase();
     if(String(colorState[key] || '').toLowerCase() !== v) changed = true;
     colorState[key] = v;
+    /* 跟「依底色自動算出的配色」不同 = 使用者在取色工具／匯入頁自己選的色 → 標記成手動指定，
+       存暫存、重新開啟後才不會被自動配色洗掉。底色同步有時差，所以現有底色與共用底色兩個都比對，
+       只要有一個算出來一樣就視為自動色（不標記，之後換底色仍會自動跟著變）。 */
+    try{
+      var _bgs = [colorState.canvasBg];
+      try{ _bgs.push(BnStore.local.get(BODA_SHARED_CANVAS_BG_KEY)); }catch(_){}
+      var _isAuto = false, _any = false;
+      _bgs.forEach(function(b){
+        if(!isHexCanvasBg(b)) return;
+        _any = true;
+        var ap = bnBuildAutoTextPalette(b, b);
+        var av = String(key === 'brandText' ? ap.mainText : ap[key]).toLowerCase();
+        if(av === v) _isAuto = true;
+      });
+      if(_any && !_isAuto){
+        colorState.manualColors = colorState.manualColors || {};
+        colorState.manualColors[key] = true;
+      }
+    }catch(_){}
     if(window._bnLastUserColorState) window._bnLastUserColorState[key] = v;
     if(window._bnFrozenColorData) window._bnFrozenColorData[key] = v;
   });
@@ -3171,7 +3191,23 @@ function bnRoleFallbackColor(key){
   }
   return BN_RESTRICTED_COLOR_FALLBACKS[key];
 }
+/* 匯入暫存檔還原的顏色（bn-state-plugin 的 applyState 設定 window._bnRestoredColorKeep）：
+   存檔當時就是這個色，不再用禁色／吃色規則改掉；使用者之後手動換色（值不同）就照原本規則檢查。
+   吃色另外要求底色沒變，底色換了就重新檢查。 */
+function bnColorKept(key,value,needBgSame,data){
+  var k = window._bnRestoredColorKeep;
+  if(!k || !k.vals || !k.vals[key]) return false;
+  var a = bnRestrictedColorRgb(value), b = bnRestrictedColorRgb(k.vals[key]);
+  if(!(a && b && a[0]===b[0] && a[1]===b[1] && a[2]===b[2])) return false;
+  if(needBgSame){
+    var bg = data && data.canvasBg, kb = k.bg;
+    var x = bnRestrictedColorRgb(bg), y = bnRestrictedColorRgb(kb);
+    if(!(x && y && x[0]===y[0] && x[1]===y[1] && x[2]===y[2])) return false;
+  }
+  return true;
+}
 function bnSafeRestrictedColor(key,value){
+  if(bnColorKept(key,value,false)) return value;
   return BN_RESTRICTED_COLOR_KEYS.indexOf(key)>=0 && bnIsRestrictedColorForKey(key,value)
     ? bnRoleFallbackColor(key)
     : value;
@@ -3206,13 +3242,14 @@ function bnFixEatenColors(data){
   ['mainText','brandText','subText','dateText','ctaBg','searchImageCtaBg'].forEach(function(k){
     if(data.manualColors && data.manualColors[k]) return;
     if(data[k] === undefined || !bnIsEatenBy(data[k], bg)) return;
+    if(bnColorKept(k, data[k], true, data)) return;
     var c = bnAutoRoleColor(k, data);
     if(c){ data[k] = bnSafeRestrictedColor(k, c); fixed.push(k); }
   });
-  if(data.ctaText !== undefined && data.ctaBg && !(data.manualColors && data.manualColors.ctaText) && bnIsEatenBy(data.ctaText, data.ctaBg)){
+  if(data.ctaText !== undefined && data.ctaBg && !(data.manualColors && data.manualColors.ctaText) && bnIsEatenBy(data.ctaText, data.ctaBg) && !bnColorKept('ctaText', data.ctaText, true, data)){
     data.ctaText = bnAutoRoleColor('ctaText', data) || '#ffffff'; fixed.push('ctaText');
   }
-  if(data.searchImageCtaText !== undefined && data.searchImageCtaBg && bnIsEatenBy(data.searchImageCtaText, data.searchImageCtaBg)){
+  if(data.searchImageCtaText !== undefined && data.searchImageCtaBg && bnIsEatenBy(data.searchImageCtaText, data.searchImageCtaBg) && !bnColorKept('searchImageCtaText', data.searchImageCtaText, true, data)){
     data.searchImageCtaText = bnAutoRoleColor('searchImageCtaText', data) || '#ffffff'; fixed.push('searchImageCtaText');
   }
   return fixed;
@@ -3447,10 +3484,12 @@ function applyAutoTextPalette(canvasBg, visualBg){
   }
   var palette = bnBuildAutoTextPalette(canvasBg, visualBg || canvasBg);
   if(/^#[0-9a-fA-F]{6}$/.test(canvasBg || '') && !colorState.canvasBg) colorState.canvasBg = canvasBg;
-  if(!colorState.manualColors.mainText) colorState.mainText = palette.mainText;
-  if(!colorState.manualColors.subText) colorState.subText = palette.subText;
-  if(!colorState.manualColors.dateText) colorState.dateText = palette.dateText;
-  if(!colorState.manualColors.brandText) colorState.brandText = palette.mainText;
+  /* 還原的暫存色：底色沒變時不被「自動配色」重算洗掉（否則副標會時有時無變成自動的桃紅）。 */
+  var _keepNow = function(key){ return bnColorKept(key, colorState[key], true, {canvasBg: canvasBg}); };
+  if(!colorState.manualColors.mainText && !_keepNow('mainText')) colorState.mainText = palette.mainText;
+  if(!colorState.manualColors.subText && !_keepNow('subText')) colorState.subText = palette.subText;
+  if(!colorState.manualColors.dateText && !_keepNow('dateText')) colorState.dateText = palette.dateText;
+  if(!colorState.manualColors.brandText && !_keepNow('brandText')) colorState.brandText = palette.mainText;
   bnSanitizeRestrictedColorData(colorState);
   bnSyncAutoCtaBackground();
   bnUpdateAutoTextColorDots();
@@ -3634,7 +3673,8 @@ function updateSearchImageColorRow(){
       var layout = layouts.find(function(item){ return String(item.id) === input.dataset.layoutId; });
       return layout && /Search[_ ]Image/i.test(layout.file || layout.name || '');
     });
-  row.style.display = hasSearchImage ? '' : 'none';
+  /* 圓形 CTA（Search Image、AMS）統一跟「CTA 底色」，不再另外顯示 Search Image CTA 底色 */
+  row.style.display = 'none';
 }
 
 /* 自動模式兩顆都不亮（同代言人小字）；暫存還原後經 broadcastColors 同步。 */
@@ -4034,7 +4074,12 @@ function applyColor(color) {
   }
 
   if (cpActiveKey === 'ctaBg' || cpActiveKey === 'searchImageCtaBg') {
-    if(cpActiveKey === 'ctaBg') colorState.ctaBgAuto = false;
+    if(cpActiveKey === 'ctaBg'){
+      colorState.ctaBgAuto = false;
+      /* Search Image 的圓形 CTA 底色跟著「CTA 底色」一起變（舊暫存的獨立設定在這裡被覆蓋） */
+      colorState.searchImageCtaBg = colorState.ctaBg;
+      colorState.searchImageCtaBgAuto = false;
+    }
     else colorState.searchImageCtaBgAuto = false;
   }
   if ((cpActiveKey === 'subText' || cpActiveKey === 'mainText') &&

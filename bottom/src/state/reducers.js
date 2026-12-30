@@ -22,8 +22,16 @@
 
   function sanitizeSlotText(index, text) {
     var value = String(text == null ? "" : text);
-    return Number(index) === 0 ? value : value.split(RESERVED_MAIN_VENUE_TEXT).join("");
+    /* 第 1 顆文案固定「主會場」，不管工單或使用者輸入什麼 */
+    return Number(index) === 0 ? RESERVED_MAIN_VENUE_TEXT : value.split(RESERVED_MAIN_VENUE_TEXT).join("");
   }
+
+  /* 第 1 顆圖示只能是「今日旗艦店」（預設）或「房子」（主會場 Home icon），其他不開放 */
+  function firstSlotRule() {
+    if (window.BottomLevelPreset && window.BottomLevelPreset.firstSlotRule) return window.BottomLevelPreset.firstSlotRule();
+    return { allowed: { "bod-logo": true, "mdd-logo": true, u4e3bu6703u5834: true }, defaultId: "u4e3bu6703u5834", known: false };
+  }
+  function firstSlotIconAllowed(iconId) { return !!firstSlotRule().allowed[iconId]; }
 
   function findLibraryIcon(library, iconId) {
     for (var i = 0; i < (library || []).length; i++) {
@@ -43,11 +51,17 @@
     var text = sanitizeSlotText(index, slot && slot.text);
     var iconId = slot && slot.iconId;
     if (Number(index) > 0 && isFirstSlotOnlyIcon(library, iconId)) iconId = null;
-    if (slot && slot.text === text && slot.iconId === iconId) return slot;
+    var firstFix = false;
+    if (Number(index) === 0 && !firstSlotIconAllowed(iconId) && findLibraryIcon(library, firstSlotRule().defaultId)) {
+      iconId = firstSlotRule().defaultId; firstFix = true;
+    }
+    if (!firstFix && slot && slot.text === text && slot.iconId === iconId && !(Number(index) === 0 && slot.iconText)) return slot;
     return Object.assign({}, slot || createSlot(index), {
       text: text,
       iconId: iconId,
-      type: iconId ? (slot.type || findIconType(library, iconId)) : "icon",
+      iconText: Number(index) === 0 ? null : (slot ? slot.iconText : null),
+      iconScale: firstFix ? undefined : (slot ? slot.iconScale : undefined),
+      type: iconId ? ((!firstFix && slot && slot.type) || findIconType(library, iconId)) : "icon",
     });
   }
 
@@ -222,7 +236,7 @@
     sharpen: true,
   };
 
-  window.rootReducer = function (state, action) {
+  var baseRootReducer = function (state, action) {
     state = state || window.INITIAL_STATE;
 
     switch (action.type) {
@@ -251,6 +265,7 @@
        *（工單匯入、載入存檔），靠 UI 自律遲早會出現「圖蓋在字上面」的狀態。
        */
       case TYPES.SET_SLOT_ICON: {
+        if (Number(action.index) === 0 && !firstSlotIconAllowed(action.iconId)) return state;
         var selectedIconId = Number(action.index) > 0 && isFirstSlotOnlyIcon(state.library, action.iconId)
           ? null : action.iconId;
         var iconType = findIconType(state.library, selectedIconId);
@@ -269,6 +284,7 @@
       }
 
       case TYPES.SET_SLOT_ICON_TEXT: {
+        if (Number(action.index) === 0) return state;
         var iconText = action.text == null ? null : String(action.text).replace(/~/g, "-");
         var next = updateActiveSlot(state, action.index, function (slot) {
           if (iconText == null) return Object.assign({}, slot, { iconText: null });
@@ -534,11 +550,32 @@
     }
   };
 
+  /* 反白顏色由第 1 顆圖示決定：今日旗艦店／品牌旗艦＝紅色，其他一律橘色（不可手動用紅色） */
+  var RED_ACCENT_ICON_IDS = { "bod-logo": true, "mdd-logo": true };
+  function accentForBanner(banner) {
+    var first = banner && banner.slots && banner.slots[0];
+    return first && RED_ACCENT_ICON_IDS[first.iconId] ? "red" : "orange";
+  }
+  window.rootReducer = function (state, action) {
+    var next = baseRootReducer(state, action);
+    if (!next || !Array.isArray(next.banners)) return next;
+    var changed = false;
+    var banners = next.banners.map(function (banner) {
+      var accent = accentForBanner(banner);
+      if (banner.accentColor === accent) return banner;
+      changed = true;
+      return Object.assign({}, banner, { accentColor: accent });
+    });
+    return changed ? Object.assign({}, next, { banners: banners }) : next;
+  };
+  window.BottomAccentRule = { accentForBanner: accentForBanner };
+
   window.SLOT_LIMITS = { MIN_SLOTS: MIN_SLOTS, MAX_SLOTS: MAX_SLOTS };
   window.ICON_SCALE_LIMITS = ICON_SCALE;
   window.normalizeIconScale = normalizeIconScale;
   window.BottomSlotRules = {
     sanitizeText: sanitizeSlotText,
+    firstSlotIconAllowed: firstSlotIconAllowed,
     isFirstSlotOnlyIcon: function (iconOrId, library) {
       return isFirstSlotOnlyIcon(library || [], iconOrId);
     },

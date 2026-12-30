@@ -11,11 +11,31 @@
     "protectBottomRow": true,
     "centerText": true,
     "rows": [
-      ["itemText", "content6", "content"],
-      ["itemText2", "content7", "content2"],
-      ["itemText3", "content8", "content3"],
-      ["itemText4", "content9", "content4"],
-      ["itemText5", "content10", "content5"]
+      [
+        "itemText",
+        "content6",
+        "content"
+      ],
+      [
+        "itemText2",
+        "content7",
+        "content2"
+      ],
+      [
+        "itemText3",
+        "content8",
+        "content3"
+      ],
+      [
+        "itemText4",
+        "content9",
+        "content4"
+      ],
+      [
+        "itemText5",
+        "content10",
+        "content5"
+      ]
     ],
     "topRadius": 0,
     "bottomRadius": 15,
@@ -41,7 +61,7 @@
     {
       "zIndex": 1546,
       "type": "text",
-      "left": 752.0,
+      "left": 717.0,
       "top": 60.675,
       "fontSize": 40.0,
       "fontFamily": "ShopeeNotoSans (content)",
@@ -52,7 +72,7 @@
       "fieldLabel": "內文",
       "default": "內文文字",
       "whiteSpace": "pre-line",
-      "width": 370,
+      "width": 440,
       "_refCenter": 937.0,
       "topExact": 6.36,
       "designText": "內文一排最多9字內",
@@ -61,7 +81,7 @@
     {
       "zIndex": 1545,
       "type": "text",
-      "left": 752.0,
+      "left": 717.0,
       "top": 138.675,
       "fontSize": 40.0,
       "fontFamily": "ShopeeNotoSans (content)",
@@ -72,7 +92,7 @@
       "fieldLabel": "內文2",
       "default": "內文文字",
       "whiteSpace": "pre-line",
-      "width": 370,
+      "width": 440,
       "_refCenter": 937.0,
       "topExact": 84.36,
       "designText": "內文一排最多9字內",
@@ -81,7 +101,7 @@
     {
       "zIndex": 1544,
       "type": "text",
-      "left": 752.0,
+      "left": 717.0,
       "top": 215.675,
       "fontSize": 40.0,
       "fontFamily": "ShopeeNotoSans (content)",
@@ -92,7 +112,7 @@
       "fieldLabel": "內文3",
       "default": "內文文字",
       "whiteSpace": "pre-line",
-      "width": 370,
+      "width": 440,
       "_refCenter": 937.0,
       "topExact": 161.36,
       "designText": "內文一排最多9字內",
@@ -101,7 +121,7 @@
     {
       "zIndex": 1543,
       "type": "text",
-      "left": 752.0,
+      "left": 717.0,
       "top": 293.675,
       "fontSize": 40.0,
       "fontFamily": "ShopeeNotoSans (content)",
@@ -112,7 +132,7 @@
       "fieldLabel": "內文4",
       "default": "內文文字",
       "whiteSpace": "pre-line",
-      "width": 370,
+      "width": 440,
       "_refCenter": 937.0,
       "topExact": 239.36,
       "designText": "內文一排最多9字內",
@@ -121,7 +141,7 @@
     {
       "zIndex": 1542,
       "type": "text",
-      "left": 752.0,
+      "left": 717.0,
       "top": 370.675,
       "fontSize": 40.0,
       "fontFamily": "ShopeeNotoSans (content)",
@@ -132,7 +152,7 @@
       "fieldLabel": "內文5",
       "default": "內文文字",
       "whiteSpace": "pre-line",
-      "width": 370,
+      "width": 440,
       "_refCenter": 937.0,
       "topExact": 316.36,
       "designText": "內文一排最多9字內",
@@ -141,7 +161,7 @@
     {
       "zIndex": 1541,
       "type": "text",
-      "left": 268.0,
+      "left": 233.0,
       "top": 59.675,
       "fontSize": 40.0,
       "fontFamily": "ShopeeNotoSans (content)",
@@ -152,7 +172,7 @@
       "fieldLabel": "內文6",
       "default": "內文文字",
       "whiteSpace": "pre-line",
-      "width": 370,
+      "width": 440,
       "_refCenter": 453.0,
       "topExact": 5.36,
       "designText": "內文一排最多9字內",
@@ -161,7 +181,7 @@
     {
       "zIndex": 1540,
       "type": "text",
-      "left": 268.0,
+      "left": 233.0,
       "top": 137.675,
       "fontSize": 40.0,
       "fontFamily": "ShopeeNotoSans (content)",
@@ -172,7 +192,7 @@
       "fieldLabel": "內文7",
       "default": "內文文字",
       "whiteSpace": "pre-line",
-      "width": 370,
+      "width": 440,
       "_refCenter": 453.0,
       "topExact": 83.36,
       "designText": "內文一排最多9字內",
@@ -181,7 +201,7 @@
     {
       "zIndex": 1539,
       "type": "text",
-      "left": 268.0,
+      "left": 233.0,
       "top": 215.675,
       "fontSize": 40.0,
       "fontFamily": "ShopeeNotoSans (content)",
@@ -192,7 +212,7 @@
       "fieldLabel": "內文8",
       "default": "內文文字",
       "whiteSpace": "pre-line",
-      "width": 370,
+      "width": 440,
       "_refCenter": 453.0,
       "topExact": 161.36,
       "designText": "內文一排最多9字內",
@@ -201,7 +221,7 @@
     {
       "zIndex": 1538,
       "type": "text",
-      "left": 268.0,
+      "left": 233.0,
       "top": 292.675,
       "fontSize": 40.0,
       "fontFamily": "ShopeeNotoSans (content)",
@@ -212,7 +232,7 @@
       "fieldLabel": "內文9",
       "default": "內文文字",
       "whiteSpace": "pre-line",
-      "width": 370,
+      "width": 440,
       "_refCenter": 453.0,
       "topExact": 238.36,
       "designText": "內文一排最多9字內",
@@ -221,7 +241,7 @@
     {
       "zIndex": 1537,
       "type": "text",
-      "left": 268.0,
+      "left": 233.0,
       "top": 370.675,
       "fontSize": 40.0,
       "fontFamily": "ShopeeNotoSans (content)",
@@ -232,7 +252,7 @@
       "fieldLabel": "內文10",
       "default": "內文文字",
       "whiteSpace": "pre-line",
-      "width": 370,
+      "width": 440,
       "_refCenter": 453.0,
       "topExact": 316.36,
       "designText": "內文一排最多9字內",

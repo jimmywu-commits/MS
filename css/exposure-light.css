@@ -788,7 +788,8 @@ html[data-host="boda"] .bn-endorser-up {
   background: #FFFFFF; border: 1px dashed #357872; border-radius: 6px; color: #357872; cursor: pointer;
 }
 html[data-host="boda"] .bn-endorser-up:not(:disabled):hover { background: #E6F2F0; border-color: #2C6660; color: #2C6660; }
-html[data-host="boda"] .bn-endorser-up:disabled { background: #FFFFFF; border-color: #C3CDC9; color: #5B6B67; }
+/* 鎖定樣式與商品圖上傳鈕（#bn-prod-open-btn:disabled）一致：綠色虛線＋綠字，淡化由 JS 的 opacity 負責 */
+html[data-host="boda"] .bn-endorser-up:disabled { background: #FFFFFF; border-color: #357872; color: #357872; }
 /* 2. 代言人小字標題列：隱藏「最多 10 字（兩排）」提示；超字時仍以紅框（.over）與下載擋件提示 */
 html[data-host="boda"] #bn-endorser-note-count { display: none; }
 html[data-host="boda"] .bn-endorser-note-wrap label { align-items: center; justify-content: flex-start; gap: 8px; min-width: 0; }

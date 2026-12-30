@@ -837,6 +837,18 @@
     }, true);
     window.addEventListener('resize', scheduleTransformOverlayRefresh);
     window.addEventListener('scroll', scheduleTransformOverlayRefresh, true);
+    /* 已點選圖片：頁面任何位置滾輪都是縮放該圖，不捲動頁面；取消選取（點空白處）才可捲動 */
+    document.addEventListener('wheel', function (e) {
+      if (!transformSelection || !transformSelection.img || !transformSelection.img.isConnected || !transformOverlay) return;
+      var img = transformSelection.img;
+      if (!isImportTransformImage(transformSelection.group) || !e.deltaY) return;
+      e.preventDefault();
+      if (e.target === img) return;
+      e.stopPropagation();
+      try {
+        img.dispatchEvent(new WheelEvent('wheel', { deltaY: e.deltaY, deltaX: 0, bubbles: true, cancelable: true }));
+      } catch (_) {}
+    }, { capture: true, passive: false });
   }
 
   /* index.html 另外存的「商品本體在含影子輸出圖中的位置」（data-product-body-*）。
@@ -1254,6 +1266,8 @@
       });
 
       img.addEventListener('wheel', function (e) {
+        /* 活動頁資源的商品／贈品／代言人圖：要先點選才能用滾輪縮放，沒選取時滾輪照常捲動畫面 */
+        if (isImportTransformImage(group) && !(transformSelection && transformSelection.img === img)) return;
         e.preventDefault();
         e.stopPropagation();
         if (!img._bnImageLayoutWheelTimer) emitImageHistory(group, 'begin', 'zoom');

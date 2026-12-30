@@ -61,35 +61,38 @@
 
   var css = [
     '#bn-lpe-modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100080;align-items:center;justify-content:center;backdrop-filter:blur(3px)}',
+    /* 配色變數（淺色，與 MS 曝光資源介面一致：白底、品牌綠 #357872） */
+    '#bn-lpe-modal{--lpe-box-bg:#FFFFFF;--lpe-line:#DDE3E1;--lpe-text:#26342F;--lpe-muted:#5B6A67;--lpe-stage-bg:#F4F6F5;--lpe-btn-bg:#FFFFFF;--lpe-btn-line:#C3CDC9;--lpe-accent:#357872;--lpe-on-accent:#FFFFFF;--lpe-link:#357872;--lpe-slot-line:#357872;--lpe-dim:rgba(244,246,245,.72);--lpe-label-bg:#357872;--lpe-label-text:#FFFFFF;--lpe-shadow:rgba(20,40,35,.25)}',
     '#bn-lpe-modal.show{display:flex}',
-    '.bn-lpe-box{background:#13161f;border:1px solid #252b3d;border-radius:14px;width:min(820px,94vw);max-height:96vh;display:flex;flex-direction:column;box-shadow:0 24px 70px rgba(0,0,0,.6);overflow:hidden;color:#e6e8ef;font-size:12px}',
-    '.bn-lpe-head{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid #252b3d}',
+    '.bn-lpe-box{background:var(--lpe-box-bg);border:1px solid var(--lpe-line);border-radius:14px;width:min(820px,94vw);max-height:96vh;display:flex;flex-direction:column;box-shadow:0 24px 70px var(--lpe-shadow);overflow:hidden;color:var(--lpe-text);font-size:12px}',
+    '.bn-lpe-head{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--lpe-line)}',
     '.bn-lpe-head h3{margin:0;font-size:14px;font-weight:700}',
-    '.bn-lpe-close{background:transparent;border:0;color:#8b949e;font-size:20px;cursor:pointer;line-height:1}',
+    '.bn-lpe-close{background:transparent;border:0;color:var(--lpe-muted);font-size:20px;cursor:pointer;line-height:1}',
     '.bn-lpe-body{padding:16px;display:flex;flex-direction:column;align-items:center;gap:12px}',
     /* 編輯區：圖片可以超出虛線框，超出的部份仍看得到（變暗），所以外層才裁切 */
-    '.bn-lpe-stage{position:relative;width:100%;height:300px;overflow:hidden;border-radius:10px;background:#0d1017;cursor:grab;user-select:none;touch-action:none}',
+    '.bn-lpe-stage{position:relative;width:100%;height:300px;overflow:hidden;border-radius:10px;background:var(--lpe-stage-bg);cursor:grab;user-select:none;touch-action:none}',
     '.bn-lpe-stage.panning{cursor:grabbing}',
     '.bn-lpe-frame{position:absolute;overflow:visible;background-color:#1c2030;background-image:linear-gradient(45deg,#262b3a 25%,transparent 25%,transparent 75%,#262b3a 75%),linear-gradient(45deg,#262b3a 25%,transparent 25%,transparent 75%,#262b3a 75%);background-size:16px 16px;background-position:0 0,8px 8px}',
+    '.bn-lpe-frame[data-bg="light"]{background-color:#dfe3ea;background-image:linear-gradient(45deg,#cdd2db 25%,transparent 25%,transparent 75%,#cdd2db 75%),linear-gradient(45deg,#cdd2db 25%,transparent 25%,transparent 75%,#cdd2db 75%)}',
     '.bn-lpe-img{position:absolute;pointer-events:none;display:block;user-select:none;max-width:none;max-height:none}',
     /* 虛線框 = 版位顯示範圍；框外整片變暗 */
-    '.bn-lpe-slot{position:absolute;inset:0;pointer-events:none;border:1.5px dashed rgba(255,255,255,.9);box-shadow:0 0 0 9999px rgba(8,10,16,.55);z-index:3}',
-    '.bn-lpe-slot-label{position:absolute;left:-1.5px;bottom:100%;margin-bottom:6px;white-space:nowrap;font-size:10px;line-height:1;padding:4px 7px;border-radius:5px;background:rgba(255,255,255,.12);color:#e6e8ef;letter-spacing:.3px}',
+    '.bn-lpe-slot{position:absolute;inset:0;pointer-events:none;border:1.5px dashed var(--lpe-slot-line);box-shadow:0 0 0 9999px var(--lpe-dim);z-index:3}',
+    '.bn-lpe-slot-label{position:absolute;left:-1.5px;bottom:100%;margin-bottom:6px;white-space:nowrap;font-size:10px;line-height:1;padding:4px 7px;border-radius:5px;background:var(--lpe-label-bg);color:var(--lpe-label-text);letter-spacing:.3px}',
     '.bn-lpe-anim .bn-lpe-img,.bn-lpe-anim .bn-lpe-cropsel{transition:left .2s ease,top .2s ease,width .2s ease,height .2s ease}',
-    '.bn-lpe-tip{color:#8b949e;font-size:11px;text-align:center;line-height:1.5;min-height:16px}',
+    '.bn-lpe-tip{color:var(--lpe-muted);font-size:11px;text-align:center;line-height:1.5;min-height:16px}',
     /* 縮放列：− 滑桿 ＋ 百分比 重設 */
     '.bn-lpe-zoom{display:flex;align-items:center;gap:8px;width:100%}',
-    '.bn-lpe-zoom-label{color:#8b949e;font-size:11px;white-space:nowrap}',
-    '.bn-lpe-zoom input[type=range]{flex:1;accent-color:#1f6feb;cursor:pointer}',
-    '.bn-lpe-zoom-btn{width:28px;height:28px;padding:0;border-radius:7px;border:1px solid #30363d;background:#1c2333;color:#e6e8ef;cursor:pointer;font-size:15px;line-height:1}',
-    '.bn-lpe-zoom-val{min-width:46px;text-align:right;font-variant-numeric:tabular-nums;color:#e6e8ef;font-size:12px}',
+    '.bn-lpe-zoom-label{color:var(--lpe-muted);font-size:11px;white-space:nowrap}',
+    '.bn-lpe-zoom input[type=range]{flex:1;accent-color:var(--lpe-accent);cursor:pointer}',
+    '.bn-lpe-zoom-btn{width:28px;height:28px;padding:0;border-radius:7px;border:1px solid var(--lpe-btn-line);background:var(--lpe-btn-bg);color:var(--lpe-text);cursor:pointer;font-size:15px;line-height:1}',
+    '.bn-lpe-zoom-val{min-width:46px;text-align:right;font-variant-numeric:tabular-nums;color:var(--lpe-text);font-size:12px}',
     '.bn-lpe-controls{display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px}',
     '.bn-lpe-group{display:flex;gap:6px}',
-    '.bn-lpe-btn{padding:7px 14px;border-radius:7px;border:1px solid #30363d;background:#1c2333;color:#e6e8ef;cursor:pointer;font-size:12px}',
-    '.bn-lpe-btn.active{border-color:#1f6feb;background:#1f6feb;color:#fff}',
-    '.bn-lpe-foot{display:flex;justify-content:flex-end;gap:8px;padding:10px 16px;border-top:1px solid #252b3d}',
-    '.bn-lpe-btn.primary{padding:7px 16px;border-radius:7px;border:1px solid #1f6feb;background:#1f6feb;color:#fff;font-weight:600}',
-    '.bn-lpe-btn.secondary{background:transparent}',
+    '.bn-lpe-btn{padding:7px 14px;border-radius:7px;border:1px solid var(--lpe-btn-line);background:var(--lpe-btn-bg);color:var(--lpe-text);cursor:pointer;font-size:12px}',
+    '.bn-lpe-btn.active{border-color:var(--lpe-accent);background:var(--lpe-accent);color:var(--lpe-on-accent)}',
+    '.bn-lpe-foot{display:flex;justify-content:flex-end;gap:8px;padding:10px 16px;border-top:1px solid var(--lpe-line)}',
+    '.bn-lpe-btn.primary{padding:7px 16px;border-radius:7px;border:1px solid var(--lpe-accent);background:var(--lpe-accent);color:var(--lpe-on-accent);font-weight:600}',
+    '.bn-lpe-btn.secondary{background:transparent;color:var(--lpe-text)}',
     '.bn-lpe-btn:disabled{opacity:.55;cursor:not-allowed}',
     /* 裁切範圍：範圍外變暗（只在虛線框附近看得出來，框外已經暗了） */
     '.bn-lpe-cropsel{position:absolute;box-shadow:0 0 0 9999px rgba(0,0,0,.45);pointer-events:none;z-index:2}',
@@ -114,7 +117,7 @@
     '.bn-lpe-rec{display:none;font-size:10px;line-height:1;padding:3px 6px;border-radius:999px;background:#2ea043;color:#fff;font-weight:600;pointer-events:none}',
     '.bn-lpe-preset.recommended .bn-lpe-rec{display:inline-block}',
     '.bn-lpe-tip-row{display:flex;flex-direction:column;align-items:center;gap:4px;width:100%}',
-    '.bn-lpe-link{display:none;background:transparent;border:0;color:#58a6ff;font-size:11px;cursor:pointer;padding:0;text-decoration:underline}',
+    '.bn-lpe-link{display:none;background:transparent;border:0;color:var(--lpe-link);font-size:11px;cursor:pointer;padding:0;text-decoration:underline}',
     '.bn-lpe-link.show{display:inline}'
   ].join('\n');
 
@@ -325,6 +328,10 @@
     frameEl.style.borderRadius = radius;
     frameEl.style.backgroundColor = state.plate ? (state.plateColor || '#ffffff') : '';
     frameEl.style.backgroundImage = state.plate ? 'none' : '';
+    frameEl.setAttribute('data-bg', state.previewBg || 'dark');
+    /* 虛線框帶入畫布目前的背景色（預覽用，不會存進 LOGO、也不會輸出）。 */
+    var _cvBg = state.plate ? null : canvasBgColor();
+    if(_cvBg){ frameEl.style.backgroundColor = _cvBg; frameEl.style.backgroundImage = 'none'; }
     var slotEl = modal.querySelector('[data-role="slot"]');
     slotEl.style.borderRadius = radius;
     modal.querySelector('[data-role="slot-label"]').textContent =
@@ -655,6 +662,41 @@
   }
 
   /* 跟 bn-editor-plugin.js 的 logoPlateColor() 同一套規則，兩邊要一起改。 */
+  /* 預覽背景色：依 LOGO 內容自動選（深色 LOGO → 淺底、淺色 LOGO → 深底），
+     只影響編輯視窗的虛線框，不會存進 LOGO、也不會輸出。 */
+  function autoPreviewBg(imgEl){
+    try{
+      var w = imgEl.naturalWidth, h = imgEl.naturalHeight;
+      if(!(w > 0 && h > 0)) return 'dark';
+      var sc = Math.min(1, 96 / Math.max(w, h));
+      var cw = Math.max(1, Math.round(w * sc)), ch = Math.max(1, Math.round(h * sc));
+      var cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+      var cx = cv.getContext('2d'); cx.drawImage(imgEl, 0, 0, cw, ch);
+      var d = cx.getImageData(0, 0, cw, ch).data, sum = 0, n = 0;
+      for(var i = 0; i < d.length; i += 4){
+        var a = d[i + 3] / 255;
+        if(a < 0.2) continue;
+        sum += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) * a;
+        n += a;
+      }
+      if(!n) return 'dark';
+      return (sum / n) < 140 ? 'light' : 'dark';
+    }catch(_){ return 'dark'; }
+  }
+
+  function canvasBgColor(){
+    try{
+      var cands = [window.colorState && window.colorState.canvasBg,
+        window._bnLastUserColorState && window._bnLastUserColorState.canvasBg,
+        window._bnCanvasBgHardLock, window._bnPersistentCanvasBg];
+      for(var i = 0; i < cands.length; i++){
+        var v = String(cands[i] || '').trim();
+        if(/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(v)) return v;
+      }
+    }catch(_){}
+    return null;
+  }
+
   function plateColorOf(lg){
     if(lg && (lg.bgType === 'solid' || lg.bgType === 'white') && /^#[0-9a-f]{6}$/i.test(lg.bgColor || '')) return lg.bgColor;
     return (lg && lg.plateColor) || '#ffffff';
@@ -689,6 +731,7 @@
     imgEl.onload = function(){
       if(!state || state.imageReady) return;
       state.naturalRatio = (imgEl.naturalWidth && imgEl.naturalHeight) ? imgEl.naturalWidth / imgEl.naturalHeight : 1;
+      state.previewBg = autoPreviewBg(imgEl);
       /* 建議範圍：裁邊演算法量到的內容框，只有跟這張原圖尺寸對得上時才採用。 */
       if(trimBox && trimBox.natural && trimBox.natural.width === imgEl.naturalWidth &&
          trimBox.natural.height === imgEl.naturalHeight && trimBox.width > 0 && trimBox.height > 0){
@@ -696,6 +739,25 @@
           x0: trimBox.x / trimBox.natural.width, y0: trimBox.y / trimBox.natural.height,
           x1: (trimBox.x + trimBox.width) / trimBox.natural.width, y1: (trimBox.y + trimBox.height) / trimBox.natural.height
         };
+      }
+      /* 舊暫存的 LOGO 沒有存裁邊資料（trimBox）：當場掃一次透明／白色留白，補出建議範圍，
+         這樣舊專案也能用「裁切範圍」把 LOGO 貼齊左邊（原始尺寸會連透明留白一起排，拉不到左邊）。 */
+      if(!state.suggestedNorm && window.BNLogoTrim && window.BNLogoTrim.findBox){
+        try{
+          var fb = window.BNLogoTrim.findBox(imgEl);
+          if(fb && fb.width > 0 && fb.height > 0 && fb.natural && fb.natural.width > 0 && fb.natural.height > 0){
+            var fbArea = fb.width * fb.height, fbFull = fb.natural.width * fb.natural.height;
+            if(fbArea >= fbFull * 0.01 && 1 - fbArea / fbFull >= 0.02){
+              state.suggestedNorm = {
+                x0: fb.x / fb.natural.width, y0: fb.y / fb.natural.height,
+                x1: (fb.x + fb.width) / fb.natural.width, y1: (fb.y + fb.height) / fb.natural.height
+              };
+              if(!state.bgType || state.bgType === 'none'){
+                state.bgType = fb.hasAlpha ? 'transparent' : (fb.whiteBackground ? 'white' : state.bgType);
+              }
+            }
+          }
+        }catch(_){ }
       }
       /* 舊的 editorPosition 是對當時的框比例算的（例如以前橫式是 2:1）；
          比例跟現在的框對不上就不沿用，回到預設擺法。 */
