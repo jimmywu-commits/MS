@@ -451,10 +451,26 @@
   }
   function fmtAckSet(map, classes, text){ (classes||[]).forEach(function(c){ map[c] = text; }); }
   global.bnFmtNoteRefresh = fmtNoteRefreshAll;
+  /* 畫布「!」的點擊訊息直接在這支（有防快取）處理，不依賴 index.html 版本 */
+  window.addEventListener('message', function(e){
+    var d = e.data;
+    if(!d || d.type !== 'bn-fmt-note') return;
+    var idMap = {'品牌名':'txt-brand','主標':'txt-main','副標':'txt-sub','日期':'txt-date'};
+    var ifr = null;
+    document.querySelectorAll('.preview-block iframe').forEach(function(f){ try{ if(f.contentWindow === e.source) ifr = f; }catch(_){} });
+    if(!ifr || !idMap[d.field]) return;
+    var fr = ifr.getBoundingClientRect(), rr = d.rect || {};
+    var z = ifr.offsetWidth ? fr.width / ifr.offsetWidth : 1;
+    global.bnFmtNoteOpenAt(idMap[d.field], {left: fr.left + (rr.left||0)*z, top: fr.top + (rr.top||0)*z, right: fr.left + (rr.right||0)*z, bottom: fr.top + (rr.bottom||0)*z});
+  });
   /* 畫布上的「!」點擊 → 在畫布提示旁開同一個說明框 */
   global.bnFmtNoteOpenAt = function(inputId, rect){
     var inp = document.getElementById(inputId);
     if(!inp) return;
+    /* 舊版 index.html（瀏覽器快取）也可能同時處理這則訊息：短時間內只開一次 */
+    var nowT = Date.now();
+    if(global._bnFmtOpenAt && nowT - global._bnFmtOpenAt < 400) return;
+    global._bnFmtOpenAt = nowT;
     var old = document.getElementById('_bn_fmt_pop'); if(old) old.remove();
     fmtNoteOpen(inp, null, rect);
   };
