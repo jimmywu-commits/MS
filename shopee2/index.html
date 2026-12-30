@@ -1392,7 +1392,7 @@ function bnFilterLayoutsByLogoVariant(layouts, mode){
   Object.keys(groups).forEach(function(key){
     var g = groups[key];
     var keep;
-    if (mode === 'none') keep = g.none.length ? g.none : g.square.concat(g.horizontal);
+    if (mode === 'none') keep = g.none.length ? g.none : (g.horizontal.length ? g.horizontal : g.square);
     else keep = g[mode].length ? g[mode] : g.square.concat(g.horizontal);
     if (!keep.length) keep = g.none.concat(g.square, g.horizontal);
     g.none.concat(g.square, g.horizontal).forEach(function(l){ if (keep.indexOf(l) === -1) drop[l.id] = true; });
@@ -1406,9 +1406,7 @@ function bnSyncStandaloneLogoLayouts(mode){
   });
   bnGroupLayoutFamilies(variants).forEach(function(group){
     if (!group.members.some(getLayoutCheckedValue)) return;
-    if (mode === 'none' && !group.members.some(function(layout){
-      return bnLogoVariantOfLayout(layout) === 'none';
-    })) return;
+    /* 沒有 LOGO 且這組沒有「無 LOGO」版：只留橫版（見 bnFilterLayoutsByLogoVariant） */
     var applicable = bnFilterLayoutsByLogoVariant(group.members, mode);
     group.members.forEach(function(layout){
       next[layout.id] = applicable.indexOf(layout) !== -1;
@@ -1771,17 +1769,23 @@ function refreshAdditionalSlotsButton() {
   var button = document.getElementById('bn-additional-layouts');
   if (!button) return;
   var count = getAdditionalLayoutFamilies().length;
-  button.disabled = count === 0;
-  button.setAttribute('aria-disabled', count === 0 ? 'true' : 'false');
-  button.style.cursor = count === 0 ? 'not-allowed' : 'pointer';
-  button.title = count ? '追加或找回已載入的版位' : '目前沒有可追加的版位';
+  /* 特定活動入口（網址 #hash 指定版位）的版位是固定的，勾選不會生效，不開放追加 */
+  var fixedByHash = parseHashKeywords(location.hash).length > 0;
+  var blocked = count === 0 || fixedByHash;
+  button.disabled = blocked;
+  button.setAttribute('aria-disabled', blocked ? 'true' : 'false');
+  button.style.cursor = blocked ? 'not-allowed' : 'pointer';
+  button.style.opacity = blocked ? '.4' : '';
+  button.style.filter = blocked ? 'grayscale(1)' : '';
+  button.title = fixedByHash ? '這個活動的版位是固定的，不能追加' : (count ? '追加或找回已載入的版位' : '目前沒有可追加的版位');
 }
+window.addEventListener('hashchange', function () { try { refreshAdditionalSlotsButton(); } catch (_) {} });
 function toggleAdditionalSlots() {
   var modal = document.getElementById('bn-additional-modal');
   var options = document.getElementById('bn-additional-options');
   if (!modal || !options) return;
   var groups = getAdditionalLayoutFamilies();
-  if (!groups.length) { refreshAdditionalSlotsButton(); return; }
+  if (!groups.length || parseHashKeywords(location.hash).length) { refreshAdditionalSlotsButton(); return; }
   options.innerHTML = groups.map(function (group, index) {
     var detail = group.applicable.every(getLayoutCheckedValue) ? '目前已勾選' : '';
     return '<label class="bn-additional-option">' +
@@ -1975,9 +1979,17 @@ function renderPreviews() {
     /* 版位 iframe 不一次全開：先放佔位（依已知尺寸預留高度），捲到附近才載入（bnLazyActivate）。
        每個版位 iframe 都會各自解碼商品／LOGO／代言人圖，二三十個同時開很吃記憶體。 */
     var placeholderH = (l.w && l.h) ? Math.round(l.h * Math.min(PREVIEW_MAX / l.w, PREVIEW_MAX / l.h, 1)) : 120;
+    /* 活動總覽跟 HBN 是同一個版位：標題旁註明，有 HBN 時跟著 HBN 同步、不用編輯 */
+    block.dataset.bnFile = String(l.file || '');
+    var followNote = '';
+    if (/^活動總覽/.test(String(l.file || ''))) {
+      var hasHbnBlock = layouts.some(function (x) { return /^HBN/i.test(String(x.file || '')); });
+      followNote = '<span class="pnote" style="font-size:11px;font-weight:400;color:#357872;margin-left:8px;">' +
+        (hasHbnBlock ? '與 HBN 相同，自動跟著 HBN 同步，不用編輯' : '與 HBN 相同，調整會同步到 HBN') + '</span>';
+    }
     block.innerHTML =
       '<div class="preview-block-head">' +
-        '<span class="pname">' + esc(l.name) + '</span>' +
+        '<span class="pname">' + esc(l.name) + followNote + '</span>' +
         '<span class="psize" id="psize-' + l.id + '">' +
           (l.w ? l.w + ' × ' + l.h + ' px' : '讀取尺寸中…') +
         '</span>' +
@@ -2346,18 +2358,40 @@ function bnHideContentWarningUI(){
   if(row) row.classList.remove('content-warning');
   if(box){ box.style.display='none'; box.innerHTML=''; }
 }
+/* 每一種提醒各自確認：蝦幣領券提醒只看「含蝦幣的那段文字」，回饋／滿額提醒只看「含回饋、滿額的那段文字」。
+   改別的文字（例如主標的 $ 金額）不會讓已確認的提醒重新跳出。 */
+function bnWarningKeyOf(msg){ return /蝦幣/.test(msg) ? 'coin' : 'reward'; }
+function bnWarningSigOf(key){
+  var re = key === 'coin' ? /蝦幣/ : /回饋|滿額/;
+  return ['txt-main','txt-sub'].map(function(id){
+    var el=document.getElementById(id); var v=String((el&&el.value)||'');
+    return re.test(v) ? v : '';
+  }).join('\n');
+}
 var _bnRefreshContentWarningsDismissBase=bnRefreshContentWarnings;
 bnRefreshContentWarnings=function(){
   var messages=_bnRefreshContentWarningsDismissBase();
-  var signature=bnContentWarningSignature();
-  if(!messages.length){ window._bnContentWarningDismissedSignature=''; return messages; }
-  if(window._bnContentWarningDismissedSignature===signature){
-    bnHideContentWarningUI();
-    bnBroadcastContentWarnings([]);
-    return [];
+  var acks = window._bnContentWarningAcks = window._bnContentWarningAcks || {};
+  /* 舊版暫存只有一整段簽章：文字完全沒變才視為全部已確認 */
+  var legacy = window._bnContentWarningDismissedSignature;
+  if(legacy && legacy === bnContentWarningSignature()){
+    messages.forEach(function(m){ var k=bnWarningKeyOf(m); acks[k]=bnWarningSigOf(k); });
   }
   window._bnContentWarningDismissedSignature='';
-  return messages;
+  /* 已經不存在的提醒，確認紀錄一併清掉 */
+  var present = {}; messages.forEach(function(m){ present[bnWarningKeyOf(m)] = 1; });
+  Object.keys(acks).forEach(function(k){ if(!present[k]) delete acks[k]; });
+  var remain = messages.filter(function(m){ var k=bnWarningKeyOf(m); return acks[k] !== bnWarningSigOf(k); });
+  if(!remain.length){
+    if(messages.length){ bnHideContentWarningUI(); bnBroadcastContentWarnings([]); }
+    return [];
+  }
+  if(remain.length !== messages.length){
+    var box=document.getElementById('bn-content-warning');
+    if(box) box.innerHTML=remain.map(function(msg){ return '<div>⚠ '+msg+'</div>'; }).join('');
+    bnBroadcastContentWarnings(remain);
+  }
+  return remain;
 };
 window.bnGetOverLimitFields=bnGetOverLimitFields;
 window.bnRefreshLimitAlert=bnRefreshLimitAlert;
@@ -2381,6 +2415,17 @@ window.addEventListener('message', function (e) {
 
   /* iframe 就緒，回傳畫布尺寸 */
   /* 畫布文字直接編輯後同步回左側輸入框（含 banword 轉換） */
+  if (e.data.type === 'bn-fmt-note') {
+    var _fmtMap = {'品牌名':'txt-brand','主標':'txt-main','副標':'txt-sub','日期':'txt-date'};
+    var _fmtIfr = null;
+    document.querySelectorAll('.preview-block iframe').forEach(function(f){ try{ if(f.contentWindow === e.source) _fmtIfr = f; }catch(_){} });
+    if (_fmtIfr && _fmtMap[e.data.field] && typeof window.bnFmtNoteOpenAt === 'function') {
+      var fr = _fmtIfr.getBoundingClientRect(), rr = e.data.rect || {};
+      var z = _fmtIfr.offsetWidth ? fr.width / _fmtIfr.offsetWidth : 1;
+      window.bnFmtNoteOpenAt(_fmtMap[e.data.field], {left: fr.left + (rr.left||0) * z, top: fr.top + (rr.top||0) * z, right: fr.left + (rr.right||0) * z, bottom: fr.top + (rr.bottom||0) * z});
+    }
+    return;
+  }
   if (e.data.type === 'bn-text-update') {
     /* Search Image 的「副標案型七字內」本質上也是副標，先統一欄位名稱，
        才能回寫左側工具列並同步其他所有版位。 */
@@ -2424,6 +2469,23 @@ window.addEventListener('message', function (e) {
           var numeralExemptEff = (typeof e.data.numeralExempt === 'boolean')
             ? e.data.numeralExempt
             : (inp.dataset.numeralExempt === '1');
+          /* 左側欄位已勾選「不要自動加 $ 和千分位」：以它為準（重新整理後畫布端的旗標還沒還原，不能拿來覆蓋） */
+          /* 但如果畫布上改了文字內容（跟欄位目前的內容不同），視為重新編輯：解除豁免、重新偵測 */
+          if(inp.dataset.thousandsExempt === '1'){
+            var _strip = function(v){ return String(v==null?'':v).replace(/\$/g,'').replace(/(\d),(?=\d{3})/g,'$1'); };
+            if(_strip(e.data.value) !== _strip(inp.value)){
+              inp.dataset.thousandsExempt = ''; inp.dataset.dollarExempt = ''; inp.dataset.numeralExempt = '';
+              numeralExemptEff = (typeof e.data.numeralExempt === 'boolean') ? false : false;
+            }
+          }
+          if(inp.dataset.thousandsExempt === '1'){
+            numeralExemptEff = true;
+            var _plain = String(rawVal).replace(/\$/g,'').replace(/(\d),(?=\d{3})/g,'$1');
+            rawVal = _plain;
+            shadow.textContent = _plain;
+            shadow.dataset.dollarExempt = JSON.stringify(_plain.match(/\d+/g) || []);
+            inp.dataset.dollarExempt = shadow.dataset.dollarExempt;
+          }
           shadow.dataset.numeralExempt = numeralExemptEff ? '1' : '';
           inp.dataset.numeralExempt = numeralExemptEff ? '1' : '';
           var bwResult = window.banwordEngine.applyToElement(shadow,{
@@ -4588,9 +4650,11 @@ window.addEventListener('message',function(e){
 /* 畫布按下「我已了解/已補充▶」：同步隱藏左側及所有版位；主副標變更後會再顯示。 */
 window.addEventListener('message',function(e){
   if(!e.data || e.data.type!=='bn-content-warning-dismiss') return;
-  window._bnContentWarningDismissedSignature=bnContentWarningSignature();
+  var _acks = window._bnContentWarningAcks = window._bnContentWarningAcks || {};
+  (window._bnContentWarningMessages||[]).forEach(function(m){ var k=bnWarningKeyOf(m); _acks[k]=bnWarningSigOf(k); });
   bnHideContentWarningUI();
   bnBroadcastContentWarnings([]);
+  try{ document.dispatchEvent(new CustomEvent('bn-state-dirty')); }catch(_){}
 });
 </script>
 

@@ -306,6 +306,7 @@
     out = out.replace(/(蝦幣回饋|蝦幣)\s*\$?\s*([\d,]+)/g, function(match, keyword, digits){
       const clean = String(digits || '').replace(/,/g, '');
       if (!/^\d+$/.test(clean)) return match;
+      if (((options && options.dollarExempt) || []).indexOf(clean) >= 0) return match;
       const key = makeAlphaToken('SPECIALNUM', protectedMap.length);
       protectedMap.push({ token: key, value: keyword + formatNumericToken(clean, false) });
       return key;
@@ -313,6 +314,7 @@
     out = out.replace(/(^|[^\d,\x00])\$?\s*([\d,]+)\s*(蝦幣回饋|蝦幣)/g, function(match, prefix, digits, keyword){
       const clean = String(digits || '').replace(/,/g, '');
       if (!/^\d+$/.test(clean)) return match;
+      if (((options && options.dollarExempt) || []).indexOf(clean) >= 0) return match;
       const key = makeAlphaToken('SPECIALNUM', protectedMap.length);
       protectedMap.push({ token: key, value: prefix + formatNumericToken(clean, false) + keyword });
       return key;
@@ -565,7 +567,8 @@
    * 這裡只針對「蝦幣＋數字」或「數字＋蝦幣」完整片段建立暫存 token，
    * 正規化為不含 $ 的千分位格式，再讓其他禁用語繼續處理。
    */
-  function protectShopeeCoinAmounts(text){
+  function protectShopeeCoinAmounts(text, exemptList){
+    exemptList = exemptList || [];
     let out = String(text || '');
     const protectedMap = [];
 
@@ -579,6 +582,7 @@
     out = out.replace(/(蝦幣回饋|蝦幣)\s*\$?\s*([\d,]+)/g, function(match, keyword, digits){
       const clean = String(digits || '').replace(/,/g, '');
       if (!/^\d+$/.test(clean)) return match;
+      if (exemptList.indexOf(clean) >= 0) return match; /* 使用者設定不自動加千分位 */
       return keep(keyword + formatNumericToken(clean, false));
     });
 
@@ -586,6 +590,7 @@
     out = out.replace(/\$?\s*([\d,]+)\s*(蝦幣回饋|蝦幣)/g, function(match, digits, keyword){
       const clean = String(digits || '').replace(/,/g, '');
       if (!/^\d+$/.test(clean)) return match;
+      if (exemptList.indexOf(clean) >= 0) return match;
       return keep(formatNumericToken(clean, false) + keyword);
     });
 
@@ -654,7 +659,7 @@
     }
 
     /* 先保護蝦幣金額，避免規則的正規式替換把數字整段吃掉。 */
-    const shopeeCoinProtected = protectShopeeCoinAmounts(out);
+    const shopeeCoinProtected = protectShopeeCoinAmounts(out, (options && options.dollarExempt) || []);
     out = shopeeCoinProtected.text;
 
     /* 再保護全域永遠允許的詞（例如「百搭」），避免被單字禁用語誤傷。 */

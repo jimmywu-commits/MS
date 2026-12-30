@@ -84,14 +84,17 @@
     var c = spaced.replace(/\s+/g, '');
     var word = function (w) { return new RegExp('(^|[^a-z0-9])' + w + '([^a-z0-9]|$)').test(spaced); };
     var out = [];
-    if (/ddcard/.test(c)) out.push('ddcard');
+    if (/ddcard/.test(c)) {
+      /* DD Card BN (PC) 與 Mall HBN 是同一個版位；DD Card BN (APP) 才是 ddcard */
+      if (word('pc') && !/app/.test(c)) out.push('hbn'); else out.push('ddcard');
+    }
     if (/lpbn/.test(c)) {
       var app = /app/.test(c), pc = word('pc');
       if (app && !pc) out.push('lpbnapp');
       else if (pc && !app) out.push('lpbnpc');
       else out.push('lpbnapp', 'lpbnpc');
     }
-    if (/hbn/.test(c)) out.push('hbn');
+    if (/hbn/.test(c) && out.indexOf('hbn') < 0) out.push('hbn');
     if (/活動總覽/.test(c)) out.push('活動總覽');
     if (/logo牆|logowall/.test(c)) out.push('logowall');
     if (/fbpost|facebook/.test(c)) out.push('fbpost');
@@ -157,19 +160,32 @@
       return Math.min(best, workorderSlotRank(slot, placement));
     }, Number.MAX_SAFE_INTEGER);
   }
+  /* 活動總覽跟 HBN 是同一個版位：不管工單順序，一律緊接在 HBN 下方，中間不隔別的版位（例如 DD Card）。 */
+  function placeOverviewAfterHbn(items, fileOf) {
+    var follow = items.filter(function (x) { return /^活動總覽/.test(String(fileOf(x) || '')); });
+    if (!follow.length) return items;
+    var rest = items.filter(function (x) { return follow.indexOf(x) === -1; });
+    var last = -1;
+    rest.forEach(function (x, i) { if (/^HBN/i.test(String(fileOf(x) || ''))) last = i; });
+    if (last < 0) return items;
+    Array.prototype.splice.apply(rest, [last + 1, 0].concat(follow));
+    return rest;
+  }
   function sortLayoutsForWorkorder(layouts, placement) {
-    return (layouts || []).map(function (layout, index) {
+    var sorted = (layouts || []).map(function (layout, index) {
       return { layout: layout, index: index, rank: workorderSlotRank(workorderSlotOfLayout(layout), placement) };
     }).sort(function (a, b) {
       return a.rank === b.rank ? a.index - b.index : a.rank - b.rank;
     }).map(function (item) { return item.layout; });
+    return placeOverviewAfterHbn(sorted, function (l) { return l && (l.file || l.name); });
   }
   function sortPlanRowsForWorkorder(rows, placement) {
-    return (rows || []).map(function (row, index) {
+    var sorted = (rows || []).map(function (row, index) {
       return { row: row, index: index, rank: workorderRowRank(row, placement) };
     }).sort(function (a, b) {
       return a.rank === b.rank ? a.index - b.index : a.rank - b.rank;
     }).map(function (item) { return item.row; });
+    return placeOverviewAfterHbn(sorted, function (r) { return r && r.layout && (r.layout.file || r.layout.name); });
   }
 
   /* 工單總覽列出的曝光資源版位（BODA 匯入工單時送來）：{ importId, slots: { 類別: [工單名稱…] } }。
@@ -994,7 +1010,8 @@
       if (fromLogoAuto && !variants.some(function (layout) { return !!checked[layout.id]; })) return;
       variants.forEach(function (layout) {
         var currentVariant = logoVariantOf(layout);
-        var next = variant === 'none' ? (pair.none ? currentVariant === 'none' : true) :
+        /* 沒有 LOGO：有「無 LOGO」版的版位用無 LOGO 版；沒有無 LOGO 版的只留橫版（不再方／橫兩版都出現） */
+        var next = variant === 'none' ? (pair.none ? currentVariant === 'none' : (pair.horizontal ? currentVariant === 'horizontal' : true)) :
           (variant === 'all' ? currentVariant !== 'none' : currentVariant === variant);
         if (checked[layout.id] !== next) { checked[layout.id] = next; changed = true; }
         userTouched[layout.id] = true;

@@ -93,7 +93,16 @@
   }
   window.addEventListener('message',function(e){
     if(e.data&&e.data.type==='bn-canvas-deselect') selectCanvasObject(null);
+    /* 唯讀版位（例如跟 HBN 同步的活動總覽）：商品、人物、代言人不能點、拖、滾輪，只吃同步過來的位置 */
+    if(e.data&&e.data.type==='bn-readonly'){
+      var ro = !!e.data.value;
+      if(ro) document.body.setAttribute('data-bn-readonly','1'); else document.body.removeAttribute('data-bn-readonly');
+      if(ro) selectCanvasObject(null);
+    }
   });
+  var roStyle=document.createElement('style');
+  roStyle.textContent='body[data-bn-readonly="1"] .bn-prod-box,body[data-bn-readonly="1"] .bn-char-box,body[data-bn-readonly="1"] .bn-endorser-box,body[data-bn-readonly="1"] .bn-endorser-note,body[data-bn-readonly="1"] .bn-endorser-note2,body[data-bn-readonly="1"] .bn-logo-slot,body[data-bn-readonly="1"] img.bn-logo-img{pointer-events:none!important;}';
+  document.head.appendChild(roStyle);
   document.addEventListener('pointerdown',function(event){
     if(_bnActiveCapture) return;
     var box=event.target.closest&&event.target.closest('.bn-prod-box,.bn-char-box,.bn-endorser-note,.bn-endorser-note2');
@@ -1378,6 +1387,7 @@
   /* 載入／還原／換圖後的保險：框比範圍大（舊暫存、舊版超出的資料）一律等比縮回範圍內。 */
   function bnEnforceProductBoxInZone(box, zone){
     if(!box || !zone) return false;
+    if(/^活動總覽/.test(String(fname || ''))) return false; /* 活動總覽＝HBN 投射，不另外夾制 */
     if(bnIsPersonProduct(box)) return false;
     var z = bnProductZoneDesignSize(zone);
     if(!(z.w > 8) || !(z.h > 8)) return false;
@@ -1788,7 +1798,59 @@
     applyCharacterZ();
   }
 
-  window.addEventListener('message', function(e) {
+  /* SCBN：工單／欄位沒有文案時，畫布顯示灰色假字提醒（截圖時會清掉，不會輸出）。 */
+var _BN_PH_TEXT = {'品牌名':'品牌名打字9字內','主標':'主標打字8字內','副標':'副標打字7字內'};
+function bnSetTextOrPlaceholder(el, cls, val){
+  var isScbn = /^SCBN/i.test(String(typeof fname !== 'undefined' ? fname : '') );
+  if(isScbn && _BN_PH_TEXT[cls] && !String(val==null?'':val).trim()){
+    el.textContent = _BN_PH_TEXT[cls];
+    el.dataset.bnPh = '1';
+    el.style.setProperty('opacity','.45');
+    return;
+  }
+  el.textContent = val;
+  if(el.dataset && el.dataset.bnPh){ delete el.dataset.bnPh; el.style.removeProperty('opacity'); }
+}
+/* 自動加 $／千分位 的畫布提示：文字含 $ 或千分位（或已設定豁免）時，在文字旁放一顆「!」，點了由父層開說明。
+   badge 是 bn-preview-only，截圖會濾掉。 */
+var _bnFmtTimer = 0;
+function bnFmtBadgesSoon(){ clearTimeout(_bnFmtTimer); _bnFmtTimer = setTimeout(bnFmtBadgesRefresh, 60); }
+function bnFmtBadgesRefresh(){
+  var cv = document.getElementById('canvas'); if(!cv) return;
+  document.querySelectorAll('.bn-fmt-badge').forEach(function(b){ b.remove(); });
+  var cr = cv.getBoundingClientRect();
+  var sc = (cv.offsetWidth ? cr.width / cv.offsetWidth : 1) || 1;
+  ['品牌名','主標','副標','日期'].forEach(function(cls){
+    var el = cv.querySelector('.' + cls);
+    if(!el || el.dataset.bnPh === '1' || el.contentEditable === 'true') return;
+    var exempt = false;
+    if(window._bnFmtAck && window._bnFmtAck[cls] === el.textContent) return;
+    if(!exempt && !/\$|\d,\d{3}/.test(el.textContent || '')) return;
+    var r = el.getBoundingClientRect();
+    if(!r.width || !r.height) return;
+    var b = document.createElement('div');
+    b.className = 'bn-fmt-badge bn-preview-only';
+    b.textContent = '!';
+    b.title = exempt ? '已設定不自動加 $ 與千分位（點擊調整）' : '系統自動加了 $ 或千分位（點擊查看）';
+    var size = 22;
+    b.style.cssText = 'position:absolute;z-index:9997;width:'+size+'px;height:'+size+'px;border-radius:50%;background:'+(exempt?'#9AA5A2':'#F5A623')+';color:#fff;font:bold 15px/'+size+'px sans-serif;text-align:center;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.3);'
+      + 'left:' + ((r.right - cr.left) / sc + 4) + 'px;top:' + ((r.top - cr.top) / sc - 4) + 'px;';
+    b.addEventListener('mousedown', function(ev){ ev.stopPropagation(); });
+    b.addEventListener('click', function(ev){
+      ev.stopPropagation();
+      var br = b.getBoundingClientRect();
+      try{ window.parent.postMessage({type:'bn-fmt-note', field:cls, rect:{left:br.left, top:br.top, right:br.right, bottom:br.bottom}}, '*'); }catch(_){}
+    });
+    cv.appendChild(b);
+  });
+}
+document.addEventListener('focusin', function(ev){
+  var el = ev.target;
+  if(el && el.dataset && el.dataset.bnPh === '1'){
+    el.textContent = ''; delete el.dataset.bnPh; el.style.removeProperty('opacity');
+  }
+});
+window.addEventListener('message', function(e) {
     if (!e.data) return;
     if (e.data.type === 'bn-slot-pick') { _bnApplySlotPick(e.data.pick); return; }
     if (e.data.type === 'bn-logo-zoom-sync-apply') { _bnApplyLogoZoomSync(e.data.layout); return; }
@@ -1840,7 +1902,7 @@
           var ct = el.querySelector('.cta-text');
           if(ct) ct.textContent = d[cls];
           else if(cls === 'CampaignCard文案') renderCampaignCardText(el, d[cls]);
-          else if(!el.children.length) el.textContent = d[cls];
+          else if(!el.children.length) bnSetTextOrPlaceholder(el, cls, d[cls]);
         });
         /* Search_Image：副標案型七字內 連動副標（雙向同步）*/
         if(cls === '副標'){
@@ -1870,6 +1932,7 @@
       }
       setTimeout(function(){ try{ refreshOverflowAll(); }catch(_){} }, 0);
       setTimeout(function(){ applyContentWarnings(window.__bnContentWarningMessages||[]); },0);
+      bnFmtBadgesSoon();
     }
 
     /* 畫布直接編輯完成後，父層轉換好再推回來 */
@@ -1883,10 +1946,11 @@
         if(el.contentEditable === 'true') return;
         if(ct) ct.textContent = val;
         else if(cls === 'CampaignCard文案') renderCampaignCardText(el, val);
-        else if(!el.children.length) el.textContent = val;
+        else if(!el.children.length) bnSetTextOrPlaceholder(el, cls, val);
       });
       setTimeout(function(){ try{ refreshOverflowAll(); }catch(_){} }, 0);
       setTimeout(function(){ applyContentWarnings(window.__bnContentWarningMessages||[]); },0);
+      bnFmtBadgesSoon();
     }
 
     if (e.data.type === 'bn-overflow-check') {
@@ -3146,6 +3210,12 @@
 
     /* 中文數字豁免旗標由左側輸入框右鍵切換時，同步到畫布上對應欄位，
        這樣之後在畫布上編輯文字回傳給父層時才不會把豁免狀態洗掉。 */
+    if (e.data.type === 'bn-fmt-ack') {
+      var _oldAck = JSON.stringify(window._bnFmtAck || {});
+      window._bnFmtAck = e.data.acks || {};
+      if(JSON.stringify(window._bnFmtAck) !== _oldAck) bnFmtBadgesSoon();
+      return;
+    }
     if (e.data.type === 'bn-numeral-exempt') {
       var neClasses = e.data.field ? [e.data.field] : EDITABLE_CLASSES;
       neClasses.forEach(function(cls){
@@ -3153,6 +3223,7 @@
           _setNumeralExempt(el, !!e.data.on);
         });
       });
+      bnFmtBadgesSoon();
       return;
     }
 
@@ -3223,23 +3294,27 @@
         var w = lay.widthPct !== undefined ? lay.widthPct * applyArea.width : lay.width;
         var h = lay.heightPct !== undefined ? lay.heightPct * applyArea.height : lay.height;
         if(isFinite(l) && isFinite(t) && isFinite(w) && isFinite(h) && w > 0 && h > 0){
-          w = Math.max(1, Math.min(w, applyArea.width));
+          /* 活動總覽是 HBN 的投射：範圍相同、要一模一樣，不再套上限夾制（以 HBN 的位置大小為準） */
+          var _bnOvMirror = /^活動總覽/.test(String(fname || ''));
+          if(!_bnOvMirror) w = Math.max(1, Math.min(w, applyArea.width));
           /* 框高由框寬 × 商品範圍比例決定（同 layoutProducts） */
           var hFit = bnBoxHeightFor(boxApply, w);
           if(hFit){
             h = hFit;
-            if(h > applyArea.height){ w = Math.max(1, w * applyArea.height / h); h = applyArea.height; }
+            if(!_bnOvMirror && h > applyArea.height){ w = Math.max(1, w * applyArea.height / h); h = applyArea.height; }
           }else{
             h = Math.max(1, Math.min(h, applyArea.height));
           }
-          var minApplyL = applyArea.left;
-          var maxApplyL = applyArea.left + applyArea.width - w;
-          var minApplyT = applyArea.top;
-          var maxApplyT = applyArea.top + applyArea.height - h;
+          var minApplyL = _bnOvMirror ? -1e6 : applyArea.left;
+          var maxApplyL = _bnOvMirror ? 1e6 : applyArea.left + applyArea.width - w;
+          var minApplyT = _bnOvMirror ? -1e6 : applyArea.top;
+          var maxApplyT = _bnOvMirror ? 1e6 : applyArea.top + applyArea.height - h;
           if(maxApplyL < minApplyL) maxApplyL = minApplyL;
           if(maxApplyT < minApplyT) maxApplyT = minApplyT;
+          if(!_bnOvMirror){
           l = Math.max(0, Math.min(zwApply - w, Math.max(minApplyL, Math.min(maxApplyL, l))));
           t = Math.max(0, Math.min(zhApply - h, Math.max(minApplyT, Math.min(maxApplyT, t))));
+          }
           boxApply.dataset.manualLayout = '1';
           boxApply.style.left = l + 'px';
           boxApply.style.top = t + 'px';
@@ -3274,6 +3349,7 @@
       function captureFinish(dataUrl,bgUrl,fgUrl,error){
         if(captureContext.done)return;captureContext.done=true;clearTimeout(captureTimer);
         if(_bnActiveCapture===captureContext)_bnActiveCapture=null;
+        (window.__bnPhRestore||[]).forEach(function(o){try{o.el.textContent=o.text;}catch(_){}});window.__bnPhRestore=[];
         [_iconRasterEls||[],_gradRasterEls||[]].forEach(function(list){list.forEach(function(o){try{if(o.cnv&&o.cnv.parentNode)o.cnv.remove();}catch(_){}});});
         captureStyles.forEach(function(o){
           if(!o.el||!o.el.isConnected)return;
@@ -3304,6 +3380,12 @@
           try{el.style.setProperty('outline','none','important');}catch(_){}
         });
         try{
+      /* 假字（placeholder）不輸出：截圖期間清空，截完還原 */
+      window.__bnPhRestore = [];
+      document.querySelectorAll('[data-bn-ph="1"]').forEach(function(el){
+        window.__bnPhRestore.push({el:el,text:el.textContent});
+        el.textContent = '';
+      });
       /* 保險：截圖前先拿掉超字紅框，避免紅框被畫進圖裡 */
       _overEls = [];
       if(_cv){

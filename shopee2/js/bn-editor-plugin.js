@@ -467,7 +467,8 @@
     function productLayoutFamily(id){
       var l = getLayoutById(id) || {};
       var n = String(l.file || l.name || '').replace(/^.*[\\/]/, '').replace(/\.html$/i, '').toLowerCase();
-      return n.replace(/logo/g, '').replace(/方式|橫式|無|方|橫/g, '').replace(/[\s_\-()（）]+/g, '');
+      /* 活動總覽跟 HBN 是同一個版位（畫布、商品範圍、LOGO 範圍都一樣），視為同一組一定連動 */
+      return n.replace(/活動總覽/g, 'hbn').replace(/logo/g, '').replace(/方式|橫式|無|方|橫/g, '').replace(/[\s_\-()（）]+/g, '');
     }
     function productLayoutPairIds(id){
       var fam = productLayoutFamily(id);
@@ -489,7 +490,15 @@
       var src = p && p.layouts;
       if(!src) return src || null;
       var tid = String(targetId);
+      /* 這個版位已有自己的位置紀錄（例如重新整理後從暫存還原）就以它為準，不要被同組版位蓋掉 */
+      var _fileOf = function(x){ var o = getLayoutById(x) || {}; return String(o.file || o.name || '').replace(/^.*[\\/]/, ''); };
+      var _isOv = /^活動總覽/.test(_fileOf(tid));
       var sibs = productLayoutPairIds(tid).filter(function(x){ return !!src[x]; });
+      if(_isOv){
+        /* 活動總覽永遠以 HBN 為準 */
+        var hb = sibs.filter(function(x){ return !/^活動總覽/.test(_fileOf(x)); });
+        if(hb.length) sibs = hb; else if(src[tid]) return src;
+      } else if(src[tid]) return src;
       if(!sibs.length) return src;
       var last = _bnFamLastEdited[productLayoutFamily(tid)];
       var sib = (last && sibs.indexOf(String(last)) >= 0) ? String(last) : sibs[0];
@@ -912,8 +921,17 @@
       /* 匯出／下載暫存的快照必須保留每張畫板各自的 px 座標；不能把
          最後回覆的一張再次當成連動來源，回頭擠壓其他已排好的商品。 */
       if(isLayoutSnapshotUpdate(d)) return;
-      _bnFamLastEdited[productLayoutFamily(key)] = key;
-      if(productLayoutSyncEligible(key)) syncProductLayoutToPairs(p, key, d.layout);
+      /* 活動總覽只跟著 HBN：HBN 存在時，它回報的位置不可反過來當連動來源 */
+      var _kl = getLayoutById(key) || {};
+      var _kIsOverview = /^活動總覽/.test(String(_kl.file || _kl.name || '').replace(/^.*[\\/]/, ''));
+      var _hasHbnSib = _kIsOverview && productLayoutPairIds(key).some(function(x){
+        var o = getLayoutById(x) || {};
+        return !/^活動總覽/.test(String(o.file || o.name || '').replace(/^.*[\\/]/, ''));
+      });
+      if(!_hasHbnSib){
+        _bnFamLastEdited[productLayoutFamily(key)] = key;
+        if(productLayoutSyncEligible(key)) syncProductLayoutToPairs(p, key, d.layout);
+      }
       /* 也保留最後一次實際畫布座標，方便舊版 JSON 或單版位還原 */
       p.x = d.layout.left; p.y = d.layout.top; p.width = d.layout.width; p.height = d.layout.height;
       p.layout = d.layout;
@@ -1088,7 +1106,81 @@
         if(logoZoomSyncGroup(tid) !== zoomSourceGroup) return;
         sendFrameMessage(f, {type:'bn-logo-zoom-sync-apply', layout:pct});
       });
+      setTimeout(bnLogoWarnRefresh, 0);
     }
+
+    /* ══ LOGO 顏色和底色太接近的小警示 ══
+       只提醒、不擋：LOGO 的主要顏色（不透明像素平均色）跟目前畫布底色對比很低時，
+       在該 LOGO 下面顯示一行建議；已經加圓邊和底色的 LOGO 不提醒。 */
+    var _bnLogoAvgCache = {};
+    function bnLogoAvgColor(src){
+      if(!src) return Promise.resolve(null);
+      if(_bnLogoAvgCache[src] !== undefined) return Promise.resolve(_bnLogoAvgCache[src]);
+      return new Promise(function(resolve){
+        var im = new Image();
+        im.onload = function(){
+          try{
+            var w = 48, h = Math.max(1, Math.round(48 * (im.naturalHeight || 1) / (im.naturalWidth || 1)));
+            var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+            var cx = cv.getContext('2d'); cx.drawImage(im, 0, 0, w, h);
+            var d = cx.getImageData(0, 0, w, h).data, r = 0, g = 0, b = 0, n = 0;
+            for(var i = 0; i < d.length; i += 4){ if(d[i+3] >= 200){ r += d[i]; g += d[i+1]; b += d[i+2]; n++; } }
+            _bnLogoAvgCache[src] = n ? {r:r/n, g:g/n, b:b/n} : null;
+          }catch(_){ _bnLogoAvgCache[src] = null; }
+          resolve(_bnLogoAvgCache[src]);
+        };
+        im.onerror = function(){ _bnLogoAvgCache[src] = null; resolve(null); };
+        im.src = src;
+      });
+    }
+    function bnHexToRgbObj(hex){
+      var m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+      if(!m) return null;
+      return {r:parseInt(m[1].slice(0,2),16), g:parseInt(m[1].slice(2,4),16), b:parseInt(m[1].slice(4,6),16)};
+    }
+    function bnLumOf(c){
+      function ch(v){ v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }
+      return .2126 * ch(c.r) + .7152 * ch(c.g) + .0722 * ch(c.b);
+    }
+    function bnLogoTooCloseToBg(logoRgb, bgRgb){
+      if(!logoRgb || !bgRgb) return false;
+      var la = bnLumOf(logoRgb), lb = bnLumOf(bgRgb);
+      var cr = (Math.max(la, lb) + .05) / (Math.min(la, lb) + .05);
+      var dist = Math.sqrt(Math.pow(logoRgb.r - bgRgb.r, 2) + Math.pow(logoRgb.g - bgRgb.g, 2) + Math.pow(logoRgb.b - bgRgb.b, 2));
+      return cr < 1.6 || dist < 50;
+    }
+    var _bnLogoWarnSeq = 0;
+    function bnLogoWarnRefresh(){
+      var list = document.getElementById('bn-logo-list');
+      if(!list) return;
+      var seq = ++_bnLogoWarnSeq;
+      var bgHex = '';
+      try{ bgHex = (typeof window.getAuthoritativeCanvasBg === 'function' && window.getAuthoritativeCanvasBg()) || (window.colorState && window.colorState.canvasBg) || ''; }catch(_){}
+      var bgRgb = bnHexToRgbObj(bgHex);
+      var rows = list.querySelectorAll('.bn-prod-item');
+      (window._bnLogos || []).forEach(function(lg, i){
+        var row = rows[i];
+        if(!row) return;
+        var old = row.querySelector('.bn-logo-warn'); if(old) old.remove();
+        if(!bgRgb || lg.plate) return;
+        bnLogoAvgColor(lg.src).then(function(avg){
+          if(seq !== _bnLogoWarnSeq || !row.isConnected) return;
+          var again = row.querySelector('.bn-logo-warn'); if(again) again.remove();
+          if(!bnLogoTooCloseToBg(avg, bgRgb)) return;
+          var warn = document.createElement('div');
+          warn.className = 'bn-logo-warn';
+          warn.style.cssText = 'flex-basis:100%;font-size:11px;line-height:1.4;color:#b45309;margin-top:4px;';
+          warn.textContent = '⚠ LOGO 顏色和底色很接近，建議用「編輯」工具加上白底';
+          row.style.flexWrap = 'wrap';
+          row.appendChild(warn);
+        });
+      });
+    }
+    window._bnLogoWarnRefresh = bnLogoWarnRefresh;
+    (function(){
+      var t = null;
+      document.addEventListener('bn-state-dirty', function(){ clearTimeout(t); t = setTimeout(bnLogoWarnRefresh, 400); });
+    })();
 
     /* ══ Logo 自動去白邊 ══
        上傳的 logo 原圖常常四周留一大片白底或透明區域，直接放到版位上，
@@ -2673,9 +2765,76 @@
         }
       }
 
+      /* ══ 活動總覽 = HBN 的投射 ══
+         活動總覽跟 HBN 是同一個版位，只差掛標。這裡把 HBN 的商品／人物／代言人／小字位置與背景，
+         原封不動複製到活動總覽（HBN 在畫面上時）；活動總覽自己的紀錄一律被蓋掉，不會有兩份不一樣的狀態。
+         時機：活動總覽 iframe 就緒、HBN 任何變動之後、下載前。 */
+      function _ovFileOf(id){ var l = getLayoutById(id) || {}; return String(l.file || l.name || '').replace(/^.*[\\/]/, '').replace(/\.html$/i, ''); }
+      function _ovHbnTwin(ovId){
+        var f = _ovFileOf(ovId);
+        if(!/^活動總覽/.test(f)) return null;
+        var want = f.replace(/^活動總覽/, 'HBN').toLowerCase();
+        var layouts = (typeof window.loadLayouts === 'function' && window.loadLayouts()) || [];
+        for(var i=0;i<layouts.length;i++){
+          var l = layouts[i];
+          if(!l || l.enabled === false) continue;
+          var ff = String(l.file || l.name || '').replace(/^.*[\\/]/, '').replace(/\.html$/i, '').toLowerCase();
+          if(ff === want && document.getElementById('iframe-' + l.id)) return String(l.id);
+        }
+        return null;
+      }
+      function _ovCopyLayoutMap(holder, hbnId, ovId, send){
+        if(!holder || !holder.layouts || !holder.layouts[hbnId]) return;
+        var cloned = productLayoutForTarget(holder.layouts[hbnId], hbnId, ovId);
+        var before = JSON.stringify(holder.layouts[ovId] || null);
+        holder.layouts[ovId] = cloned;
+        if(send && JSON.stringify(cloned) !== before) send(cloned);
+      }
+      window._bnMirrorOverview = function(ovId, silent){
+        try{
+          ovId = String(ovId);
+          var hbnId = _ovHbnTwin(ovId);
+          if(!hbnId) return false;
+          (window._bnProducts || []).forEach(function(p){
+            _ovCopyLayoutMap(p, hbnId, ovId, silent ? null : function(lay){ broadcastTo(ovId, {type:'bn-product-layout-apply', id:p.id, layout:lay}); });
+          });
+          ['_bnCharacter','_bnCharacter2','_bnEndorserPhoto','_bnEndorserPhoto2','_bnEndorserSign','_bnEndorserSign2'].forEach(function(k){
+            var slot = window[k]; if(!slot) return;
+            _ovCopyLayoutMap(slot, hbnId, ovId, silent ? null : function(lay){ broadcastTo(ovId, {type:'bn-character-layout-apply', id:slot.id, layout:lay}); });
+          });
+          [1,2].forEach(function(i){
+            var n = endorserNoteState(i);
+            if(n && n.text) _ovCopyLayoutMap(n, hbnId, ovId, silent ? null : function(lay){ broadcastTo(ovId, {type:'bn-endorser-note-layout-apply', noteIndex:i, layout:lay}); });
+          });
+          var hs = _bgStates[hbnId];
+          if(hs && hs.src){
+            var os = getBgState(ovId), changed = false;
+            ['src','fit','sizeBasis','positionMode','scale','x','y','slab'].forEach(function(k){
+              if(hs[k] !== undefined && os[k] !== hs[k]){ os[k] = hs[k]; changed = true; }
+            });
+            os._initialized = true;
+            if(changed && !silent) bgBroadcastOne(ovId);
+          }
+          return true;
+        }catch(e){ console.warn('[bn-editor] 活動總覽投射失敗', e); return false; }
+      };
+      function _ovMirrorAll(silent){
+        document.querySelectorAll('.preview-block iframe').forEach(function(ifrEl){
+          var id = getIfrBnid(ifrEl);
+          if(id && /^活動總覽/.test(_ovFileOf(id))) window._bnMirrorOverview(id, silent);
+        });
+      }
+      window._bnMirrorOverviewAll = _ovMirrorAll;
+      var _ovTimer = 0;
+      document.addEventListener('bn-state-dirty', function(){
+        clearTimeout(_ovTimer);
+        _ovTimer = setTimeout(function(){ _ovMirrorAll(false); }, 500);
+      });
+
       /* 每次 iframe ready 後重新綁定 */
       var origOnIframeReady = window._bnOnIframeReady;
       window._bnOnIframeReady = function(id){
+        try{ if(/^活動總覽/.test(_ovFileOf(id))) window._bnMirrorOverview(id, true); }catch(_){}
         if(typeof origOnIframeReady==='function') origOnIframeReady(id);
         setTimeout(function(){
           /* bindBgLayoutSwitch() 已停用呼叫：這個函式本身有 bug
@@ -2788,7 +2947,7 @@
       /* ── 2026-11-14 背景調整：同系列沿用＋版位連動 ───────────────── */
       function bgVariantKey(id){
         var n = String(getLayoutNameById(id) || '').replace(/\.html$/i,'');
-        return n.replace(/[_\s-]*(橫式|方式|橫|方|無)?logo(排版)?$/i,'').toLowerCase();
+        return n.replace(/[_\s-]*(橫式|方式|橫|方|無)?logo(排版)?$/i,'').toLowerCase().replace(/^活動總覽$/, 'hbn'); /* 活動總覽＝HBN 同一版位 */
       }
       function findBgVariantSibling(id, ifrEl){
         var key = bgVariantKey(id);
@@ -4964,6 +5123,7 @@
       function syncIframeForExport(iframeEl, cb){
         if(!iframeEl){ cb && cb(); return; }
         var id = getIfrBnidForExport(iframeEl);
+        try{ if(typeof window._bnMirrorOverview === 'function') window._bnMirrorOverview(id, true); }catch(_){}
         if(exportTextData) sendToIframe(iframeEl, {type:'bn-text', data:exportTextData});
         if(exportColorData) sendToIframe(iframeEl, {type:'bn-color', data:(window._bnFrozenColorData || exportColorData)});
         sendToIframe(iframeEl, {type:'bn-advanced', adv:bnAdvancedClean(window._bnAdvanced)});
@@ -5590,6 +5750,15 @@
       if(origOnReady)origOnReady(id);
       /* iframe ready 只補送素材，不重新判斷版位；避免覆蓋使用者手動勾選。 */
       setTimeout(function(){
+        /* 活動總覽跟 HBN 同版位：畫面上有 HBN 時，活動總覽唯讀（只跟著 HBN 同步） */
+        try{
+          var fb = document.getElementById('iframe-'+id);
+          var blk = fb && fb.closest ? fb.closest('.preview-block') : null;
+          if(blk && /^活動總覽/.test(blk.dataset.bnFile || '')){
+            var hasHbn = Array.prototype.some.call(document.querySelectorAll('.preview-block'), function(b){ return /^HBN/i.test(b.dataset.bnFile || ''); });
+            broadcastTo(id,{type:'bn-readonly', value:hasHbn});
+          }
+        }catch(_){}
         broadcastTo(id,{type:'bn-advanced', adv:bnAdvancedClean(window._bnAdvanced)});
         /* 首頁LOGO牆／Campaign Card 的 LOGO／商品選擇要比素材先到，素材進來時才會照選擇挑 */
         if(typeof window._bnSendSlotPick === 'function') window._bnSendSlotPick(id);

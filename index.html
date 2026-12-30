@@ -13653,9 +13653,12 @@ function exposureSlotsOfWorkorderName(name) {
   var c = spaced.replace(/\s+/g, '');
   var word = function (w) { return new RegExp('(^|[^a-z0-9])' + w + '([^a-z0-9]|$)').test(spaced); };
   var out = [];
-  if (/ddcard/.test(c)) out.push('ddcard');
+  if (/ddcard/.test(c)) {
+    /* DD Card BN (PC) 與 Mall HBN 是同一個版位；DD Card BN (APP) 才是 ddcard */
+    if (word('pc') && !/app/.test(c)) out.push('hbn'); else out.push('ddcard');
+  }
   if (/lpbn/.test(c)) out.push('lpbn');
-  if (/hbn/.test(c)) out.push('hbn');
+  if (/hbn/.test(c) && out.indexOf('hbn') < 0) out.push('hbn');
   if (/活動總覽/.test(c)) out.push('活動總覽');
   if (/logo牆|logowall/.test(c)) out.push('logowall');
   if (/fbpost|facebook/.test(c)) out.push('fbpost');
@@ -33919,6 +33922,39 @@ ensureBlocksLoaded(function () {
     window.addEventListener('storage', function (e) { if (e.key === KEY) syncTermsUi(); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
+</script>
+<script>
+/* 多分頁偵測：同時開多個編輯器時，暫存與共用顏色會互相影響，頂端顯示提醒 */
+(function(){
+  if (typeof BroadcastChannel === 'undefined') return;
+  var id = Math.random().toString(36).slice(2), peers = {}, bar = null, dismissed = false, ch;
+  try { ch = new BroadcastChannel('ms-editor-tabs'); } catch (_) { return; }
+  function send(type){ try { ch.postMessage({ type: type, id: id }); } catch (_) {} }
+  function render(){
+    var now = Date.now(), n = 0;
+    Object.keys(peers).forEach(function(k){ if (now - peers[k] > 12000) delete peers[k]; else n++; });
+    if (n > 0 && !dismissed) {
+      if (!bar) {
+        bar = document.createElement('div');
+        bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483000;background:#FFF4E5;color:#8A4B00;border-bottom:1px solid #F0C48A;font:13px/1.5 "Noto Sans TC",sans-serif;padding:7px 16px;display:flex;align-items:center;justify-content:center;gap:12px';
+        bar.innerHTML = '<span>⚠ 偵測到已開啟其他編輯器分頁，暫存與顏色會互相影響，請只留一個分頁編輯</span><button type="button" style="border:1px solid #F0C48A;background:#fff;color:#8A4B00;border-radius:4px;padding:1px 10px;cursor:pointer;font:inherit">知道了</button>';
+        bar.querySelector('button').onclick = function(){ dismissed = true; render(); };
+        document.body.appendChild(bar);
+      }
+    } else if (bar) { bar.remove(); bar = null; }
+    if (n === 0) dismissed = false;
+  }
+  ch.onmessage = function(e){
+    var d = e.data || {};
+    if (!d.id || d.id === id) return;
+    if (d.type === 'bye') delete peers[d.id];
+    else { peers[d.id] = Date.now(); if (d.type === 'hello') send('here'); }
+    render();
+  };
+  send('hello');
+  setInterval(function(){ send('beat'); render(); }, 5000);
+  window.addEventListener('pagehide', function(){ send('bye'); });
 })();
 </script>
 </body>

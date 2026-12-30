@@ -284,6 +284,13 @@
      <input> 不是，所以用 shadow div 橋接 */
   function applyBanwordToInput(inp, fieldCfg, opts){
     if(!global.banwordEngine) return null;
+    /* 這一欄已設定「不自動加 $ 和千分位」：不管從哪裡呼叫（含重新整理後的初始檢查），一律照豁免處理 */
+    if(inp.dataset && fmtIsExempt(inp)){
+      opts = Object.assign({}, opts || {});
+      opts.dollarExempt = fmtStrip(inp.value).match(/\d+/g) || [];
+      opts.numeralExempt = true;
+      inp.dataset.dollarExempt = JSON.stringify(opts.dollarExempt);
+    }
 
     /* 建（或重用）橋接用的 shadow div */
     var shadowId = '_bn_bw_shadow_' + inp.id;
@@ -333,6 +340,126 @@
     return result;
   }
 
+  /* ── $ / 千分位 自動加入提示：欄位旁的驚嘆號 ICON ───────────────── */
+  var FMT_RE = /\$|\d,\d{3}/;
+  function fmtStrip(v){
+    return String(v||'').replace(/\$/g,'').replace(/(\d),(?=\d{3})/g,'$1');
+  }
+  /* 「確認過」綁定當時的文字：文字（不管從打字、畫布、工單更新）一變，確認就失效，重新偵測並再次提醒；
+     文字沒變（含重新整理）就維持確認，不再打擾。舊版暫存沒有記錄文字時，以目前文字當作已確認。 */
+  function fmtIsExempt(inp){
+    if(inp.dataset.thousandsExempt !== '1') return false;
+    var cur = fmtStrip(inp.value);
+    if(inp.dataset.fmtSig === undefined || inp.dataset.fmtSig === ''){ inp.dataset.fmtSig = cur; return true; }
+    if(inp.dataset.fmtSig === cur) return true;
+    inp.dataset.dollarExempt = ''; inp.dataset.thousandsExempt = ''; inp.dataset.numeralExempt = ''; inp.dataset.fmtSig = '';
+    var cfg = FIELD_MAP[inp.id];
+    if(cfg) broadcastNumeralExempt(fieldCfg2Class(cfg), false);
+    return false;
+  }
+  function setFmtExempt(inp, cfg, on){
+    if(on){
+      var plain = fmtStrip(inp.value);
+      inp.value = plain;
+      inp.dataset.dollarExempt = JSON.stringify(plain.match(/\d+/g) || []);
+      inp.dataset.thousandsExempt = '1';
+      inp.dataset.numeralExempt = '1';
+      inp.dataset.fmtSig = plain;
+    } else {
+      inp.dataset.fmtSig = '';
+      inp.dataset.dollarExempt = '';
+      inp.dataset.thousandsExempt = '';
+      inp.dataset.numeralExempt = '';
+    }
+    broadcastNumeralExempt(fieldCfg2Class(cfg), on);
+    if(!on) applyBanwordToInput(inp, cfg, {});
+    try{ inp.dispatchEvent(new Event('input', {bubbles:true})); }catch(_){}
+    try{ inp.dispatchEvent(new Event('change', {bubbles:true})); }catch(_){}
+    try{ document.dispatchEvent(new CustomEvent('bn-state-dirty')); }catch(_){}
+    fmtNoteRefresh(inp);
+  }
+  function fmtNoteRefresh(inp){
+    if(!inp) return;
+    /* 已豁免卻被別條路徑加回 $／千分位：自動還原成沒加的樣子 */
+    if(fmtIsExempt(inp) && FMT_RE.test(inp.value || '') && document.activeElement !== inp){
+      inp.value = fmtStrip(inp.value);
+      inp.dataset.dollarExempt = JSON.stringify(inp.value.match(/\d+/g) || []);
+      try{ inp.dispatchEvent(new Event('input', {bubbles:true})); }catch(_){}
+    }
+    var icon = inp._bnFmtIcon;
+    var show = !fmtIsExempt(inp) && FMT_RE.test(inp.value || '') && inp.dataset.fmtAck !== inp.value;
+    if(!icon){
+      if(!show) return;
+      var row = inp.parentNode;
+      if(!row) return;
+      icon = document.createElement('span');
+      icon.className = 'bn-fmt-note';
+      icon.textContent = '!';
+      icon.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:16px;height:16px;margin-left:4px;border-radius:50%;background:#F5A623;color:#fff;font:bold 11px/1 sans-serif;cursor:pointer;user-select:none';
+      var anchor = inp.nextSibling;
+      if(anchor && anchor.classList && anchor.classList.contains('char-count-badge')) anchor = anchor.nextSibling;
+      row.insertBefore(icon, anchor);
+      inp._bnFmtIcon = icon;
+      icon.addEventListener('click', function(ev){ ev.stopPropagation(); fmtNoteOpen(inp, icon); });
+    }
+    icon.style.display = show ? 'inline-flex' : 'none';
+    icon.style.background = fmtIsExempt(inp) ? '#9AA5A2' : '#F5A623';
+    icon.title = fmtIsExempt(inp) ? '已設定不自動加 $ 與千分位（點擊可調整）' : '系統自動加了 $ 或千分位（點擊查看）';
+  }
+  function fmtNoteOpen(inp, icon, rectOverride){
+    var old = document.getElementById('_bn_fmt_pop');
+    if(old){ old.remove(); if(old._for === inp) return; }
+    var cfg = FIELD_MAP[inp.id] || {};
+    var pop = document.createElement('div');
+    pop.id = '_bn_fmt_pop';
+    pop._for = inp;
+    pop.style.cssText = 'position:fixed;z-index:99999;width:250px;background:#fff;border:1px solid #DDE3E1;border-radius:8px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.15);font-size:12px;line-height:1.6;color:#5B6A67';
+    pop.innerHTML = '<div style="font-weight:bold;color:#357872;margin-bottom:4px">已自動加入 $ 或千分位</div>'
+      + '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-top:6px"><input type="checkbox" style="margin:0"><span>這一欄不要自動加 $ 和千分位</span></label>'
+      + '<div style="text-align:right;margin-top:8px"><button type="button" class="bn-fmt-ok" style="border:0;background:#357872;color:#fff;border-radius:6px;padding:4px 16px;cursor:pointer;font:inherit">確認</button></div>';
+    var cb = pop.querySelector('input');
+    cb.checked = fmtIsExempt(inp);
+    pop.querySelector('.bn-fmt-ok').addEventListener('click', function(){
+      if(cb.checked !== fmtIsExempt(inp)) setFmtExempt(inp, cfg, cb.checked);
+      inp.dataset.fmtAck = inp.value;   /* 這段文字已確認；文字一變會再提醒 */
+      try{ document.dispatchEvent(new CustomEvent('bn-state-dirty')); }catch(_){}
+      pop.remove();
+      fmtNoteRefreshAll();
+    });
+    var r = rectOverride || icon.getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(r.left - 100, window.innerWidth - 262)) + 'px';
+    pop.style.top = Math.min(r.bottom + 6, window.innerHeight - 130) + 'px';
+    document.body.appendChild(pop);
+    setTimeout(function(){
+      document.addEventListener('click', function close(ev){
+        if(pop.contains(ev.target)) return;
+        pop.remove(); document.removeEventListener('click', close);
+      });
+    }, 0);
+  }
+  function fmtNoteRefreshAll(){
+    var acks = {};
+    Object.keys(FIELD_MAP).forEach(function(id){
+      var el = document.getElementById(id);
+      fmtNoteRefresh(el);
+      if(el && el.dataset.fmtAck) fmtAckSet(acks, fieldCfg2Class(FIELD_MAP[id]), el.dataset.fmtAck);
+    });
+    /* 讓畫布上的「!」也知道哪些文字已確認 */
+    document.querySelectorAll('.preview-block iframe').forEach(function(ifr){
+      try{ ifr.contentWindow.postMessage({type:'bn-fmt-ack', acks:acks}, '*'); }catch(_){}
+    });
+  }
+  function fmtAckSet(map, classes, text){ (classes||[]).forEach(function(c){ map[c] = text; }); }
+  global.bnFmtNoteRefresh = fmtNoteRefreshAll;
+  /* 畫布上的「!」點擊 → 在畫布提示旁開同一個說明框 */
+  global.bnFmtNoteOpenAt = function(inputId, rect){
+    var inp = document.getElementById(inputId);
+    if(!inp) return;
+    var old = document.getElementById('_bn_fmt_pop'); if(old) old.remove();
+    fmtNoteOpen(inp, null, rect);
+  };
+  setInterval(fmtNoteRefreshAll, 1200);
+
   function bridgeInputs(){
     var needsInitial = [];
     Object.keys(FIELD_MAP).forEach(function(id){
@@ -341,6 +468,16 @@
       inp.dataset.bnBanwordBound = '1';
       var cfg = FIELD_MAP[id];
 
+      /* 使用者重新打字（真實輸入事件，不含程式派送的）：解除「不自動加」，之後照規則重新偵測 */
+      inp.addEventListener('input', function(ev){
+        if(!ev.isTrusted || inp.dataset.thousandsExempt !== '1') return;
+        inp.dataset.dollarExempt = '';
+        inp.dataset.thousandsExempt = '';
+        inp.dataset.numeralExempt = '';
+        broadcastNumeralExempt(fieldCfg2Class(cfg), false);
+        fmtNoteRefresh(inp);
+      }, true);
+
       /* blur：跑 applyToElement */
       inp.addEventListener('blur', function(){
         var opts = {};
@@ -348,7 +485,12 @@
           try{ opts.dollarExempt = JSON.parse(inp.dataset.dollarExempt); }catch(_){}
         }
         opts.numeralExempt = inp.dataset.numeralExempt === '1';
+        if(fmtIsExempt(inp)){
+          opts.dollarExempt = fmtStrip(inp.value).match(/\d+/g) || [];
+          inp.dataset.dollarExempt = JSON.stringify(opts.dollarExempt);
+        }
         applyBanwordToInput(inp, cfg, opts);
+        fmtNoteRefresh(inp);
       });
 
       /* 右鍵：暫時不加$和千分位、不強制變阿拉伯數字 */
@@ -424,20 +566,7 @@
       btn.addEventListener('click', function(){
         menu.remove();
         if(item.action === 'both'){
-          if(isBothExempt){
-            inp.dataset.dollarExempt = '';
-            inp.dataset.thousandsExempt = '';
-            inp.dataset.numeralExempt = '';
-          } else {
-            var pos = [];
-            for(var i=0;i<inp.value.length;i++){ if(inp.value[i]==='$') pos.push(i); }
-            inp.dataset.dollarExempt = JSON.stringify(pos);
-            inp.dataset.thousandsExempt = '1';
-            inp.dataset.numeralExempt = '1';
-          }
-          /* 同步到畫布：畫布上編輯文字時會把自己的旗標回傳給父層，
-             不同步的話，之後在畫布上動一下文字就會把這裡的豁免洗掉。 */
-          broadcastNumeralExempt(fieldCfg2Class(cfg), inp.dataset.numeralExempt === '1');
+          setFmtExempt(inp, cfg, !isBothExempt);
         } else if(item.action === 'check'){
           applyBanwordToInput(inp, cfg, {});
         }
@@ -755,6 +884,8 @@
         value: el.value || '',
         dollarExempt: el.dataset.dollarExempt || '',
         thousandsExempt: el.dataset.thousandsExempt || '',
+        fmtSig: el.dataset.fmtSig || '',
+        fmtAck: el.dataset.fmtAck || '',
         numeralExempt: el.dataset.numeralExempt || ''
       };
     });
@@ -770,7 +901,13 @@
       if(m.value !== undefined){ el.value = m.value; el.dispatchEvent(new Event('input',{bubbles:true})); }
       el.dataset.dollarExempt = m.dollarExempt || '';
       el.dataset.thousandsExempt = m.thousandsExempt || '';
+      el.dataset.fmtSig = m.fmtSig || '';
+      el.dataset.fmtAck = m.fmtAck || '';
       el.dataset.numeralExempt = m.numeralExempt || '';
+      if(m.thousandsExempt === '1' && FIELD_MAP[id]){
+        setTimeout(function(){ broadcastNumeralExempt(fieldCfg2Class(FIELD_MAP[id]), true); }, 500);
+        setTimeout(function(){ broadcastNumeralExempt(fieldCfg2Class(FIELD_MAP[id]), true); }, 2000);
+      }
     });
   }
 
@@ -912,6 +1049,8 @@
       /* 首頁LOGO牆／Campaign Card 使用者選的 LOGO／商品（只有 id，很小）；舊暫存沒有這個欄位 → 用預設 */
       slotPicks: clone(global._bnSlotPicks || {}),
       advanced: clone(global._bnAdvanced || {noTag:false, logoDivider:''}),
+      contentWarningAck: String(global._bnContentWarningDismissedSignature || ''),
+      contentWarningAcks: clone(global._bnContentWarningAcks || {}),
       /* 只有 false 代表該版位解鎖；沒有記錄的版位預設全部連動。 */
       productLayoutLocks: clone(global._bnProductLayoutLocks || {}),
       background:{
@@ -1084,6 +1223,13 @@
       }
     }
     /* 進階設定（關閉掛標／LOGO 直線）：舊暫存沒有這項一律視為關閉 */
+    /* 「我已了解/已補充」確認過的內容提醒（蝦幣領券、回饋門檻等）：綁當時的主標＋副標，文字沒變就不再提醒 */
+    if('contentWarningAck' in state || 'contentWarningAcks' in state){
+      global._bnContentWarningDismissedSignature = String(state.contentWarningAck || '');
+      if(state.contentWarningAcks && typeof state.contentWarningAcks === 'object') global._bnContentWarningAcks = clone(state.contentWarningAcks);
+      setTimeout(function(){ try{ if(typeof global.bnRefreshContentWarnings === 'function') global.bnRefreshContentWarnings(); }catch(_){} }, 50);
+      setTimeout(function(){ try{ if(typeof global.bnRefreshContentWarnings === 'function') global.bnRefreshContentWarnings(); }catch(_){} }, 1500);
+    }
     if('advanced' in state || cleanRestore){
       var adv = (state.advanced && typeof state.advanced === 'object') ? state.advanced : {};
       global._bnAdvanced = {noTag:!!adv.noTag, logoDivider:adv.logoDivider ? 'auto' : ''};
