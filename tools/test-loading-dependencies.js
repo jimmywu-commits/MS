@@ -25,7 +25,7 @@ function harness(url = 'https://example.test/MS/JS/dependency-loader.js?v=test')
   const second = app.ensure('excel');
   assert.strictEqual(first, second, 'concurrent callers share one pending load');
   assert.equal(app.scripts.length, 1);
-  assert.equal(app.scripts[0].src, 'https://example.test/MS/JS/vendor/exceljs-4.4.0.min.js?v=20261113-newboda1');
+  assert.equal(app.scripts[0].src, 'https://example.test/MS/JS/vendor/exceljs-4.4.0.min.js?v=20261231-i103');
   app.root.ExcelJS = { Workbook: function Workbook() {} };
   app.scripts[0].onload();
   assert.strictEqual(await first, app.root.ExcelJS);
@@ -69,7 +69,7 @@ function harness(url = 'https://example.test/MS/JS/dependency-loader.js?v=test')
 
   const local = harness('file:///E:/GitHub/MS/JS/dependency-loader.js');
   const localZip = local.ensure('zip');
-  assert.equal(local.scripts[0].src, 'file:///E:/GitHub/MS/JS/vendor/jszip-3.10.1.min.js?v=20261113-newboda1');
+  assert.equal(local.scripts[0].src, 'file:///E:/GitHub/MS/JS/vendor/jszip-3.10.1.min.js?v=20261231-i103');
   local.root.JSZip = function JSZip() {}; local.scripts[0].onload(); await localZip;
 
   const subsets = harness();
@@ -78,7 +78,7 @@ function harness(url = 'https://example.test/MS/JS/dependency-loader.js?v=test')
   const invalidSubset = subsets.ensure('fontSubset');
   assert.strictEqual(subsets.ensure('fontSubset'), invalidSubset, 'Subset callers share one pending module load');
   assert.equal(subsets.scripts.length, 1);
-  assert.equal(subsets.scripts[0].src, 'https://example.test/MS/JS/export-font-loader.js?v=20261113-newboda1');
+  assert.equal(subsets.scripts[0].src, 'https://example.test/MS/JS/export-font-loader.js?v=20261231-i103');
   assert.ok(!subsets.scripts[0].src.includes('fonts-embed.js'), 'Subsets must not eagerly download the legacy full-font bundle');
   subsets.scripts[0].onload();
   await assert.rejects(invalidSubset, error => error.code === 'DEPENDENCY_MISSING' && error.dependency === 'fontSubset');
@@ -105,7 +105,7 @@ function harness(url = 'https://example.test/MS/JS/dependency-loader.js?v=test')
 
   const localSubsets = harness('file:///E:/GitHub/MS/JS/dependency-loader.js');
   const localSubset = localSubsets.ensure('fontSubset');
-  assert.equal(localSubsets.scripts[0].src, 'file:///E:/GitHub/MS/JS/export-font-loader.js?v=20261113-newboda1');
+  assert.equal(localSubsets.scripts[0].src, 'file:///E:/GitHub/MS/JS/export-font-loader.js?v=20261231-i103');
   localSubsets.root.BodaExportFonts = { forNode() {} }; localSubsets.scripts[0].onload(); await localSubset;
   console.log('PASS: zero eager dependencies, shared promises, pinned same-origin paths, global reuse, failure/timeout retry, legacy font-weight validation, subset module validation/retry and file:// URLs');
 })().catch(error => { console.error(error); process.exitCode = 1; });

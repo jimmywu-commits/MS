@@ -7,7 +7,7 @@
   var base = new URL('export-fonts/', ownScript && ownScript.src || document.baseURI).href;
   var manifest = null, chunks = Object.create(null), scripts = Object.create(null);
   var scriptJobs = [], activeScripts = 0;
-  var manifestFile = 'manifest.js?v=20261113-newboda1';
+  var manifestFile = 'manifest.js?v=20261231-i103';
   var family = 'shopeenotosans (content)';
 
   function pumpScripts() {

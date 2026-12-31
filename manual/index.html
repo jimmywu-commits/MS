@@ -215,6 +215,16 @@ main ul:has(> li > .callout),main ol:has(> li > .callout),main ul.plain,main ol.
 .faq-block{margin-top:36px;padding:4px 20px 14px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
 .faq-block .sub{margin-top:16px}
 
+.qa{border:1px solid var(--line);border-radius:12px;background:var(--panel);margin:10px 0;padding:0 16px}
+.qa summary{cursor:pointer;padding:14px 0;font-weight:700;color:var(--head);list-style:none;font-size:15px}
+.qa summary::-webkit-details-marker{display:none}
+.qa summary::before{content:"Q";display:inline-block;width:22px;height:22px;line-height:22px;text-align:center;border-radius:50%;background:var(--head);color:var(--head-ink);font-size:12px;margin-right:10px}
+.qa[open] summary{border-bottom:1px solid var(--line)}
+.qa .qa-a{padding:10px 0 14px;line-height:1.75;font-size:14px}
+.qa .qa-a p{margin:6px 0}
+.qa .qa-a ul{margin:6px 0 6px 18px;padding:0}
+.faq-note{font-size:13px;color:var(--ink-dim);margin:0 0 8px}
+
 /* 封面：像頁首，標題＋灰色副標 */
 .cover h1{font-size:clamp(26px,3.6vw,34px)}
 .cover .lede{font-size:14px}
@@ -371,6 +381,7 @@ main .or{color:#EE4D2D;font-weight:700}
     <a href="#dl-edit"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pen"/></svg><span>操作說明</span></a>
     <a href="#dl-smart"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wand"/></svg><span>功能介紹</span></a>
     </details>
+    <div class="tg"><a class="tg-link" href="#cat-faq">常見問題</a></div>
   </nav>
 </aside>
 <main>
@@ -418,13 +429,13 @@ main .or{color:#EE4D2D;font-weight:700}
   <p>系統會引導您依照以下流程完成製作，避免活動素材缺漏。</p>
   <div class="flow flow-nav"><a href="#cat-home">首頁</a><i>➔</i><a href="#cat-ex">曝光資源</a><i>➔</i><a href="#cat-ms">活動頁</a><i>➔</i><a href="#cat-color">活動頁配色</a><i>➔</i><a href="#cat-bt">吸底</a><i>➔</i><a href="#cat-dl">下載</a></div>
 <h3 class="ov-title">輔助功能</h3>
-<p>左下角的按鈕，製作過程中隨時可以使用。</p><ul class="ov-tips"><li><strong>新手導覽</strong>：第一次開啟自動播放；重看請按左下「教學」→「導覽」。<figure class="shot"><a class="zoom" href="img/v6-help.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v6-help.png" width="186" height="147" alt="" loading="lazy"></a></figure></li><li><strong>清除重置</strong>：按左下「重置」清空全部暫存，無法復原，請先整包下載備份。<div class="ov-pair"><figure class="shot"><a class="zoom" href="img/v8-reset-btn.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v8-reset-btn.png" width="80" height="84" alt="" loading="lazy"></a></figure><figure class="shot"><a class="zoom" href="img/v6-reset.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v6-reset.png" width="412" height="315" alt="" loading="lazy"></a></figure></div></li><li><strong>使用反饋</strong>：按左下「反饋」開啟使用反饋表，回報問題或建議。<figure class="shot"><a class="zoom" href="img/v8-feedback.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v8-feedback.png" width="80" height="84" alt="" loading="lazy"></a></figure></li></ul>
+<p>左下角的按鈕，製作過程中隨時可以使用。</p><ul class="ov-tips"><li><strong>新手導覽</strong>：第一次開啟自動播放；重看請按左下「教學」→「導覽」。<figure class="shot"><a class="zoom" href="img/v6-help.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v6-help.png" width="186" height="147" alt="" loading="lazy"></a></figure></li><li><strong>清除重置</strong>：按左下「重置」清空全部暫存，無法復原，請先整包下載備份。<div class="ov-pair"><figure class="shot"><a class="zoom" href="img/v8-reset-btn.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v8-reset-btn.png" width="80" height="84" alt="" loading="lazy"></a></figure><figure class="shot"><a class="zoom" href="img/v6-reset.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v6-reset.png" width="412" height="315" alt="" loading="lazy"></a></figure></div></li><li><strong>多分頁提醒</strong>：同時開啟多個編輯器分頁時，頂端會出現橘色提醒。暫存與顏色是共用的，多個分頁會互相影響，請只保留一個分頁編輯。</li><li><strong>使用反饋</strong>：按左下「反饋」開啟使用反饋表，回報問題或建議。<figure class="shot"><a class="zoom" href="img/v8-feedback.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v8-feedback.png" width="80" height="84" alt="" loading="lazy"></a></figure></li></ul>
 </section>
 <!-- ============ 1 首頁 ============ -->
 <div class="cat" id="cat-home"><h2>一、首頁</h2></div>
 <section id="home-edit">
   <div class="sub"><span class="sic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pen"/></svg></span><h3>操作說明</h3></div>
-  <div class="step"><div class="step-h"><span class="callout">1</span>上傳工單</div><div class="step-b"><ul class="sm"><li>拖進「工單匯入」虛線框，或點擊選檔（<code>.xlsx</code>／暫存檔 <code>.json</code>）</li></ul><div class="tab-row"><div><ul class="sm"><li><code>工單總覽</code> 分頁帶入曝光資源</li><li><code>Layout_Output</code> 分頁帶入活動頁</li><li class="red">※ 活動頁內容必須從工單匯入，未匯入無法製作</li></ul></div><div class="xl-mini"><div class="xl-tabs" role="img" aria-label="Excel 工單下方的分頁標籤"><span class="xl-tab on">工單總覽</span><span class="xl-tab">Layout_Output</span></div></div></div><ul class="sm"><li>工單匯入會自動帶入活動等級名稱</li><li>沒有活動頁的等級（如 AD單買(BN Only)），工單與圖片素材會標示「可略」，可直接製作曝光資源</li></ul><figure class="shot"><a class="zoom" href="img/v4-home-imported.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v4-home-imported.png" width="924" height="546" alt="" loading="lazy"></a></figure><figure class="shot"><a class="zoom" href="img/v6-home-optional.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v6-home-optional.png" width="924" height="300" alt="" loading="lazy"></a><figcaption>沒有活動頁的等級：工單與圖片素材標示「可略」。</figcaption></figure></div></div>
+  <div class="step"><div class="step-h"><span class="callout">1</span>上傳工單</div><div class="step-b"><ul class="sm"><li>拖進「工單匯入」虛線框，或點擊選檔（<code>.xlsx</code>／暫存檔 <code>.json</code>）</li></ul><div class="tab-row"><div><ul class="sm"><li><code>工單總覽</code> 分頁帶入曝光資源</li><li><code>Layout_Output</code> 分頁帶入活動頁</li><li class="red">※ 活動頁內容必須從工單匯入，未匯入無法製作</li></ul></div><div class="xl-mini"><div class="xl-tabs" role="img" aria-label="Excel 工單下方的分頁標籤"><span class="xl-tab on">工單總覽</span><span class="xl-tab">Layout_Output</span></div></div></div><ul class="sm"><li>工單匯入會自動帶入活動等級名稱</li><li>「上傳暫存檔」按鈕可選：<strong>整包編輯檔</strong>（還原先前完整的編輯內容）、<strong>色票暫存檔</strong>（只匯入顏色，可用暫存 <code>.json</code> 或色票 <code>.csv</code>，不動其他內容；匯入前會先確認）</li><li>沒有活動頁的等級（如 AD單買(BN Only)），工單與圖片素材會標示「可略」，可直接製作曝光資源</li></ul><figure class="shot"><a class="zoom" href="img/v4-home-imported.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v4-home-imported.png" width="924" height="546" alt="" loading="lazy"></a></figure><figure class="shot"><a class="zoom" href="img/v6-home-optional.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v6-home-optional.png" width="924" height="300" alt="" loading="lazy"></a><figcaption>沒有活動頁的等級：工單與圖片素材標示「可略」。</figcaption></figure></div></div>
   <div class="step"><div class="step-h"><span class="callout">2</span>上傳素材</div><div class="step-b"><ul class="sm"><li>支援拖曳整個資料夾，或點選圖片等上傳方式</li><li>工單中若有附上素材檔名，檔名與素材名稱自動配對，並顯示結果</li></ul><figure class="shot"><a class="zoom" href="img/v3-home-images.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v3-home-images.png" width="453" height="456" alt="" loading="lazy"></a></figure></div></div>
   <div class="step"><div class="step-h"><span class="callout">3</span>開啟活動等級對應能製作的版位</div><div class="step-b"><ul class="sm"><li>活動等級決定可製作的項目（見下表），也可手動選擇</li><li>「BOD資交」若有廠商自製 MS，系統會主動確認，在提示框確認即可開啟活動頁</li></ul><figure class="shot"><a class="zoom" href="img/v6-zj.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v6-zj.png" width="412" height="183" alt="" loading="lazy"></a></figure><div class="tbl"><table class="onoff"><thead><tr><th>等級</th><th class="n">曝光資源</th><th class="n">活動頁</th><th class="n">活動頁配色</th><th class="n">吸底</th></tr></thead><tbody><tr><td>大促 Brand star</td><td class="n">○</td><td class="n">○</td><td class="n">○</td><td class="n">○</td></tr><tr><td>大促 Brand star 資交</td><td class="n">○</td><td class="n">○</td><td class="n">○</td><td class="n">○</td></tr><tr><td>AD單買(多店活動)</td><td class="n">○</td><td class="n">○</td><td class="n">○</td><td class="n">○</td></tr><tr><td>AD單買(BN Only)</td><td class="n">○</td><td class="n x">×</td><td class="n x">×</td><td class="n x">×</td></tr><tr><td>A BOD+</td><td class="n">○</td><td class="n">○</td><td class="n">○</td><td class="n">○</td></tr><tr><td>A BOD</td><td class="n">○</td><td class="n">○</td><td class="n">○</td><td class="n">○</td></tr><tr><td>A BOD+(資交)</td><td class="n">○</td><td class="n">△</td><td class="n">△</td><td class="n">△</td></tr><tr><td>A BOD(資交)</td><td class="n">○</td><td class="n">△</td><td class="n">△</td><td class="n">△</td></tr><tr><td>B級 JBP(多店活動)</td><td class="n">○</td><td class="n">○</td><td class="n">○</td><td class="n">○</td></tr></tbody></table></div><p class="lv-legend">○ 開啟　× 不開啟　<b>△</b> 依廠商自製需求開啟</p></div></div>
   <div class="step"><div class="step-h"><span class="callout">4</span>按「開始編輯」</div><div class="step-b"><ul class="sm"><li>左側步驟解鎖，依序製作</li></ul><figure class="shot"><a class="zoom" href="img/v7-home-start.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v7-home-start.png" width="530" height="350" alt="" loading="lazy"></a></figure></div></div>
@@ -436,6 +447,7 @@ main .or{color:#EE4D2D;font-weight:700}
     <li><strong>檔名寫法略有差異也能配對</strong>：忽略大小寫、全半形、空白、底線、連字號及 / \ : * ? &quot; &lt; &gt; |。</li>
     <li><strong>整包資料夾直接上傳</strong>：資料夾內第 2、3 層的圖片也會讀取。</li>
     <li><strong>隨時接續上次進度</strong>：上傳之前下載的暫存檔 <code>.json</code> 即可繼續編輯。</li>
+    <li><strong>只想沿用顏色，可只匯入色票</strong>：「上傳暫存檔」選「色票暫存檔」，只帶入配色（含曝光資源主標、副標、日期、品牌名文字色），文字、商品與版位內容不受影響。</li>
   </ul>
 </section>
 <!-- ============ 2 曝光資源 ============ -->
@@ -445,11 +457,11 @@ main .or{color:#EE4D2D;font-weight:700}
 <section id="ex-edit">
   <div class="sub"><span class="sic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pen"/></svg></span><h3>操作說明</h3></div>
   <div class="step"><div class="step-h"><span class="callout">1</span>確認製作的版位</div><div class="step-b"><ul class="sm"><li>匯入工單時已按照活動等級自動勾選</li></ul></div></div>
-  <div class="step"><div class="step-h"><span class="callout">2</span>輸入文字內容</div><div class="step-b"><ul class="sm"><li>可由右側欄位或畫布中的文字框直接編輯</li><li>所有版位同步套用</li><li>文案若不需加 $ 符號，可在畫布上反白數字後按右鍵，點選<span class="or">「暫時不加$和千分位符號」</span></li></ul><figure class="shot"><a class="zoom" href="img/v5-ex-dollar.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v5-ex-dollar.png" width="531" height="252" alt="" loading="lazy"></a></figure></div></div>
+  <div class="step"><div class="step-h"><span class="callout">2</span>輸入文字內容</div><div class="step-b"><ul class="sm"><li>可由右側欄位或畫布中的文字框直接編輯</li><li>所有版位同步套用</li><li>依版位規範，編輯器會自動為價格數字加上「$」與千分位逗號，加上時欄位旁與畫布文字旁會出現橘色<span class="or">「!」</span>提示</li><li>不需要自動加：點「!」，勾選<span class="or">「這一欄不要自動加 $ 和千分位」</span>後按「確認」；也可以在畫布上反白數字後按右鍵，點選「暫時不加$和千分位符號」</li><li>確認後「!」就會消失，之後在這一欄手動加 $、千分位或新增數字都不會再提醒；整行文字重換才會重新偵測</li></ul><figure class="shot"><a class="zoom" href="img/v5-ex-dollar.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v5-ex-dollar.png" width="531" height="252" alt="" loading="lazy"></a></figure></div></div>
   <div class="step"><div class="step-h"><span class="callout">3</span>上傳 LOGO</div><div class="step-b"><ul class="sm"><li>最多 3 張</li><li>所有版位同步套用</li></ul></div></div>
   <div class="step"><div class="step-h"><span class="callout">4</span>上傳素材（商品圖、人物素材）</div><div class="step-b"><ul class="sm"><li>商品圖與人物素材需分開上傳</li><li>商品組合僅限 3 品、1 人＋2 品、2 人</li><li>工單有填會自動帶入</li><li>所有版位同步套用</li></ul><figure class="shot"><div class="shot-row"><a class="zoom" href="img/v5-ex-prod.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v5-ex-prod.png" width="323" height="173" alt="" loading="lazy"></a><a class="zoom" href="img/v5-ex-person.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v5-ex-person.png" width="323" height="221" alt="" loading="lazy"></a></div></figure></div></div>
   <div class="step"><div class="step-h"><span class="callout">5</span>選背景圖</div><div class="step-b"><ul class="sm"><li>開啟背景圖庫，點選即所有版位套用</li><li>支援上傳其他背景素材</li></ul></div></div>
-  <div class="step"><div class="step-h"><span class="callout">6</span>商品與視覺排版</div><div class="step-b"><ul class="sm"><li>點選商品：拖曳移動、拖四角縮放、拖把手旋轉</li><li>滑到版位上可調整背景圖</li></ul><figure class="shot"><div class="shot-row"><a class="zoom" href="img/v5-ex-product-select.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v5-ex-product-select.png" width="290" height="300" alt="" loading="lazy"></a><a class="zoom" href="img/v5-ex-bg-panel.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v5-ex-bg-panel.png" width="158" height="204" alt="" loading="lazy"></a></div><figcaption>左：點選商品出現控制點。右：背景圖調整。</figcaption></figure></div></div>
+  <div class="step"><div class="step-h"><span class="callout">6</span>商品與視覺排版</div><div class="step-b"><ul class="sm"><li>點選商品：拖曳移動、拖四角縮放、拖把手旋轉；也可用滑鼠滾輪放大縮小（選取商品、人物或代言人後，頁面不會跟著捲動，點畫布外面即可取消選取）</li><li>滑到版位上可調整背景圖</li></ul><figure class="shot"><div class="shot-row"><a class="zoom" href="img/v5-ex-product-select.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v5-ex-product-select.png" width="290" height="300" alt="" loading="lazy"></a><a class="zoom" href="img/v5-ex-bg-panel.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v5-ex-bg-panel.png" width="158" height="204" alt="" loading="lazy"></a></div><figcaption>左：點選商品出現控制點。右：背景圖調整。</figcaption></figure></div></div>
   <div class="step"><div class="step-h"><span class="callout">7</span>按「曝光資源完成」</div><div class="step-b"><ul class="sm"><li>左側打勾，進入活動頁</li></ul><figure class="shot"><a class="zoom" href="img/v7-done-ex.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v7-done-ex.png" width="323" height="100" alt="" loading="lazy"></a></figure></div></div>
 </section>
 <section id="ex-smart">
@@ -462,6 +474,15 @@ main .or{color:#EE4D2D;font-weight:700}
     <li><strong>品數自動控管，不會超規</strong>：商品組合僅限 3 品、1 人＋2 品、2 人。</li>
     <li><strong>連動功能</strong>：版位有連動功能，支援大部分素材一次調整完成，部分特殊版型再進行微調，能節省做圖時間。<figure class="shot"><a class="zoom" href="img/v5-ex-lock.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v5-ex-lock.png" width="94" height="80" alt="" loading="lazy"></a><figcaption>上：版位連動。下：獨立編輯（單張自己調整）。</figcaption></figure></li>
     <li><strong>智慧偵測提醒</strong>：修改已完成的版位時，可選「僅套用至未完成版位」（建議）、「解除所有連動」或「確定全部覆蓋」。</li>
+    <li><strong>$／千分位自動偵測</strong>：自動加上的 $ 與千分位會用橘色「!」告知，確認後不再重複提醒（見「操作說明」第 2 步）。</li>
+    <li><strong>活動總覽自動跟著 HBN</strong>：兩者是同一個版位，只差有沒有掛標。有 HBN 時，活動總覽的商品、人物、代言人與背景位置自動與 HBN 完全一致，畫布鎖定不用編輯；工單只有活動總覽時，才會單獨顯示並可編輯。</li>
+    <li><strong>沒放 LOGO，自動只留一種版本</strong>：同一版位有方／橫／無 LOGO 版本時，沒放 LOGO 就用「無 LOGO」版；沒有無 LOGO 版的，只保留橫版。放入 LOGO 後依 LOGO 形狀自動改成方版或橫版。</li>
+    <li><strong>工單版位名稱自動對應</strong>：工單總覽中的「DD Card BN (PC)」與「Mall HBN」是同一個版位，只寫其中一個也會帶入 HBN；「DD Card BN (APP)」則是 DD Card。</li>
+    <li><strong>LOGO 顏色太接近底色會提醒</strong>：LOGO 區下方出現橘色提醒，建議用「編輯」工具加白底。</li>
+    <li><strong>固定版位的活動不能追加版位</strong>：以網址指定版位的活動，「＋追加版位」會反灰，無法按。</li>
+    <li><strong>內容提醒各自確認</strong>：主標、副標含「蝦幣」、「回饋」、「滿額」時，會出現橘色提醒。按「我已了解／已補充▶」後，只要那一段文字沒有變，就不再提醒；各類提醒各自確認，改別的文字不會讓它重新跳出。</li>
+    <li><strong>SCBN 沒文案會顯示灰色提示字</strong>：品牌名、副標沒有內容時，畫布顯示「品牌名打字9字內」、「副標打字7字內」，提醒要補文案；這些灰字不會輸出到下載的圖片。</li>
+    <li><strong>進階設定（特殊活動專用）</strong>：需輸入 PIN 碼才會顯示，可關閉掛標、在兩個 LOGO 之間加直線（顏色依底色自動選深灰或白色），全站一次生效。</li>
   </ul>
 </section>
 <!-- ============ 3 活動頁 ============ -->
@@ -484,6 +505,8 @@ main .or{color:#EE4D2D;font-weight:700}
     <li><strong>CTA 自動維持清楚可讀</strong>：曝光資源 CTA 為白色時，活動頁自動改用可辨識的顏色。</li>
     <li><strong>圓標自動避開撞色</strong>：與促標同色系、不與 CTA 同色。</li>
     <li><strong>一鍵關閉所有影子</strong>：商品影子的「光源」選「關閉」，所有商品的影子一次關閉。<figure class="shot"><a class="zoom" href="img/v7-ms-shadow.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v7-ms-shadow.png" width="316" height="220" alt="" loading="lazy"></a></figure></li>
+    <li><strong>D 系列內容沒填，儲存格自動合併</strong>：欄位文案沒填時，該格自動併入相鄰儲存格並隱藏多餘的線條；補回文案時線條跟著回來。一格有兩排文案時，兩排會靠近堆疊。</li>
+    <li><strong>手動選的卡片背景色照原色顯示</strong>：不會被自動調淡。</li>
     <li><strong>沒有文案自動隱藏圓標</strong>：圓標無文案時底色自動隱藏，按「＋」可加回。</li>
     <li><strong>改錯可隨時復原</strong>：↶ ↷ 或 <kbd>Ctrl</kbd> <kbd>Z</kbd>／<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd>。</li>
   </ul>
@@ -504,6 +527,7 @@ main .or{color:#EE4D2D;font-weight:700}
     <li><strong>色票自動算好，簡單確認即可</strong>：依前面設計的配色，自動算出主標、副標、日期、CTA 與價格顏色。</li>
     <li><strong>智慧偵測提醒</strong>：調整若會變更到活動頁與曝光資源的素材，會跳出警示視窗。</li>
     <li><strong>一鍵輸出色票檔</strong>：下載色票 CSV，格式對應色票.xlsx。</li>
+    <li><strong>可匯入色票，一次套用到所有版位</strong>：首頁「上傳暫存檔」選「色票暫存檔」，匯入的顏色會鎖定，曝光資源與活動頁所有版位使用同一組色票。按左下「重置」會清掉鎖定。</li>
     <li><strong>改色一次，全部同步</strong>：換色時只確認一次，曝光資源與活動頁同步修改，並改回未完成。</li>
     <li><strong>內建配色原則，避免配錯色</strong>：全頁四色（底、深、強調、白）；淺底配深字，深底配白主標＋淺黃／米色副標；CTA 用白字。</li>
   </ul>
@@ -513,8 +537,8 @@ main .or{color:#EE4D2D;font-weight:700}
 <figure class="shot"><a class="zoom" href="img/v7-bottom.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v7-bottom.png" width="1280" height="860" alt="" loading="lazy"></a></figure>
 <section id="bt-edit">
   <div class="sub"><span class="sic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pen"/></svg></span><h3>操作說明</h3></div>
-  <div class="step"><div class="step-h"><span class="callout">1</span>選擇顆數</div><div class="step-b"><ul class="sm"><li>2～5 顆</li><li>一般活動使用橘色配色，BOD 使用紅色配色（系統可初步判斷）</li></ul></div></div>
-  <div class="step"><div class="step-h"><span class="callout">2</span>設定每顆 icon 與文字</div><div class="step-b"><ul class="sm"><li>icon 可從資料庫挑選，或上傳自訂 icon</li><li>文字最多 5 字</li></ul></div></div>
+  <div class="step"><div class="step-h"><span class="callout">1</span>選擇顆數</div><div class="step-b"><ul class="sm"><li>2～5 顆</li><li>配色自動決定：第一顆是今日旗艦店或品牌旗艦 LOGO 時自動換成紅色版本，其餘一律橘色，無法手動改成紅色</li></ul></div></div>
+  <div class="step"><div class="step-h"><span class="callout">2</span>設定每顆 icon 與文字</div><div class="step-b"><ul class="sm"><li>icon 可從資料庫挑選，或上傳自訂 icon</li><li>文字最多 5 字</li><li>第一顆文案固定為「主會場」，不能編輯；第一顆的圖示依活動等級限制：BOD 可選今日旗艦店 LOGO 或房子，MDD 可選品牌旗艦 LOGO 或房子，其他等級只能用房子</li></ul></div></div>
   <div class="step"><div class="step-h"><span class="callout">3</span>檢查預覽</div><div class="step-b"></div></div>
   <div class="step"><div class="step-h"><span class="callout">4</span>確認完成</div><div class="step-b"><ul class="sm"><li>按「吸底完成」</li></ul><figure class="shot"><a class="zoom" href="img/v7-done-bt.png" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v7-done-bt.png" width="331" height="100" alt="" loading="lazy"></a></figure></div></div>
 </section>
@@ -542,6 +566,36 @@ main .or{color:#EE4D2D;font-weight:700}
     <li><strong>下載前自動把關</strong>：字數超過或提醒未確認時，會擋下下載並跳到該頁。<figure class="shot"><a class="zoom" href="img/v7-dl-blocked.jpg" target="_blank" rel="noopener" title="點一下看原尺寸"><img src="img/v7-dl-blocked.jpg" width="318" height="132" alt="" loading="lazy"></a></figure></li>
     <li><strong>自動暫存，不怕內容遺失</strong>：編輯內容存在這台電腦的瀏覽器，重新整理會還原；換電腦請用 <code>.json</code> 暫存檔。</li>
   </ul>
+</section>
+<!-- ============ 7 常見問題 ============ -->
+<div class="cat" id="cat-faq"><h2>七、常見問題</h2></div>
+<section id="faq">
+  <p class="faq-note">點問題即可展開答案。</p>
+
+  <h3>文案與數字</h3>
+  <details class="qa"><summary>為什麼我輸入的數字會自動多出「$」和千分位逗號？</summary><div class="qa-a"><p>這是依版位規範的自動處理，不是 BUG。價格數字會被加上「$」與千分位，並用橘色「!」告知。</p></div></details>
+  <details class="qa"><summary>有些數字不需要 $ 或千分位，怎麼辦？</summary><div class="qa-a"><p>點欄位旁或畫布上的橘色「!」，勾選「這一欄不要自動加 $ 和千分位」，再按「確認」。</p><ul><li>勾選當下已經在欄位裡的數字，之後都不會被自動加。</li><li>之後你手動加 $、千分位，或打新的數字，都不會再出現「!」。</li><li>要全部恢復自動處理，再點「!」取消勾選（或在欄位按右鍵取消）。</li></ul></div></details>
+  <details class="qa"><summary>「!」按過「確認」之後，什麼時候會再出現？</summary><div class="qa-a"><p>只有「整行重換」才會：文字裡已經找不到任何一個當初確認過的數字，例如整行刪掉重打，或匯入了全新的工單文案。這時會回到第一關，重新自動偵測。</p></div></details>
+  <details class="qa"><summary>下載的圖片上會有「!」嗎？</summary><div class="qa-a"><p>不會。「!」和橘色提醒只出現在編輯畫面，下載時會自動濾掉。</p></div></details>
+  <details class="qa"><summary>主標、副標出現橘色提醒（蝦幣領券、回饋門檻），按「我已了解」後為什麼又出現？</summary><div class="qa-a"><p>提醒是依照那一段文字確認的：蝦幣提醒只看含「蝦幣」的文字，回饋／滿額提醒只看含「回饋」、「滿額」的文字。</p><ul><li>那段文字沒變，重新整理也不會再跳出。</li><li>那段文字改了（或工單更新了文案），才會再提醒一次。</li><li>改了別的欄位，不會讓已確認的提醒重新出現。</li></ul></div></details>
+  <details class="qa"><summary>SCBN 畫布上有灰色字「品牌名打字9字內」，會輸出嗎？</summary><div class="qa-a"><p>不會。那是提醒你補文案的提示字，品牌名或副標沒有內容才會顯示，下載圖片時會自動清除。</p></div></details>
+
+  <h3>版位與連動</h3>
+  <details class="qa"><summary>為什麼活動總覽不能編輯？</summary><div class="qa-a"><p>活動總覽和 HBN 是同一個版位，只差有沒有掛標。有 HBN 時，活動總覽自動複製 HBN 的內容，請直接調整 HBN。工單只有活動總覽時，它會單獨顯示，可以自己編輯。</p></div></details>
+  <details class="qa"><summary>沒放 LOGO，為什麼同一個版位只出現一種版本？</summary><div class="qa-a"><p>沒有 LOGO 時，有「無 LOGO」版的版位會用無 LOGO 版，沒有的只保留橫版，避免方、橫兩版同時出現。放入 LOGO 後，會依 LOGO 形狀自動改成方版或橫版。</p></div></details>
+  <details class="qa"><summary>工單只寫了「DD Card BN (PC)」，為什麼出現的是 HBN？</summary><div class="qa-a"><p>「DD Card BN (PC)」和「Mall HBN」是同一個版位，寫其中一個都會帶入 HBN。「DD Card BN (APP)」才是 DD Card。</p></div></details>
+  <details class="qa"><summary>為什麼「＋追加版位」按不了？</summary><div class="qa-a"><p>以網址指定版位的活動，版位是固定的，所以按鈕會反灰。</p></div></details>
+  <details class="qa"><summary>換版本（例如 DD Card 方版、橫版、無 LOGO）後，商品位置不一樣怎麼辦？</summary><div class="qa-a"><p>同一版位換版本時，會沿用你最後一次排好的位置。不同版本的商品範圍大小不完全相同，所以可能有幾像素的差異，需要再微調。</p></div></details>
+  <details class="qa"><summary>我選了商品，滑鼠滾輪卻是放大縮小，頁面不會捲動？</summary><div class="qa-a"><p>這是設計：選取商品、人物或代言人後，滾輪用來放大縮小。點畫布外面取消選取，就能正常捲動頁面。</p></div></details>
+  <details class="qa"><summary>LOGO 區下方出現橘色「LOGO 顏色和底色很接近」是什麼意思？</summary><div class="qa-a"><p>表示這顆 LOGO 的顏色和背景太接近，可能看不清楚。建議用「編輯」工具幫 LOGO 加上白底。</p></div></details>
+
+  <h3>暫存與其他</h3>
+  <details class="qa"><summary>重新整理頁面後，內容還在嗎？</summary><div class="qa-a"><p>會。編輯內容自動存在這台電腦的瀏覽器裡，重新整理會還原。換電腦或換瀏覽器，請用下載的暫存 <code>.json</code> 檔還原。</p></div></details>
+  <details class="qa"><summary>為什麼頂端出現「偵測到已開啟其他編輯器分頁」？</summary><div class="qa-a"><p>暫存與顏色是所有分頁共用的，同時開多個分頁編輯會互相覆蓋。請只留一個分頁編輯，關掉其他分頁。</p></div></details>
+  <details class="qa"><summary>只想沿用顏色，不要動內容，怎麼做？</summary><div class="qa-a"><p>首頁按「上傳暫存檔」，選「色票暫存檔」，只匯入顏色。匯入後所有版位用同一組色票，按左下「重置」會清掉。</p></div></details>
+  <details class="qa"><summary>吸底第一顆的文字為什麼不能改？</summary><div class="qa-a"><p>第一顆固定為「主會場」。圖示依活動等級限制，BOD 可用今日旗艦店 LOGO 或房子，MDD 可用品牌旗艦 LOGO 或房子，其他等級只能用房子。使用旗艦店 LOGO 時會自動換成紅色版本，其餘為橘色。</p></div></details>
+  <details class="qa"><summary>字型看起來和以前不一樣（例如大寫 I 太細）？</summary><div class="qa-a"><p>Regular 字型的大寫 I 已加粗，和旁邊的字母一致。如果畫面上還是舊字型，請按 <kbd>Ctrl</kbd> <kbd>F5</kbd> 強制重新整理，清掉瀏覽器快取。</p></div></details>
+  <details class="qa"><summary>「進階設定」是什麼？</summary><div class="qa-a"><p>特殊活動專用，需輸入 PIN 碼才會顯示。可以關閉掛標，或在兩個 LOGO 之間加一條直線（顏色依底色自動選深灰或白色）。設定對全站一次生效。</p></div></details>
 </section>
 </main>
 </div>

@@ -100,7 +100,7 @@
     fontStyle.id = 'bn-fontface';
     fontStyle.textContent =
       '@font-face{font-family:"ShopeeNotoSans (content)";font-weight:400;font-style:normal;' +
-      'src:url("fonts/woff2/ShopeeNotoSans-400.woff2") format("woff2"),url("fonts/ShopeeNotoSans(content)-Regular.ttf") format("truetype");}' +
+      'src:url("fonts/woff2/ShopeeNotoSans-400.woff2?v=20261231-i103") format("woff2"),url("fonts/ShopeeNotoSans(content)-Regular.ttf?v=20261231-i103") format("truetype");}' +
       '@font-face{font-family:"ShopeeNotoSans (content)";font-weight:500;font-style:normal;' +
       'src:url("fonts/woff2/ShopeeNotoSans-500.woff2") format("woff2"),url("fonts/ShopeeNotoSans(content)-Medium.ttf") format("truetype");}' +
       '@font-face{font-family:"ShopeeNotoSans (content)";font-weight:700;font-style:normal;' +

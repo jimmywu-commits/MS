@@ -4,7 +4,7 @@
   if (root.BodaDependencies) return;
   var current = document.currentScript;
   var base = new URL('.', current && current.src || new URL('JS/dependency-loader.js', document.baseURI).href).href;
-  var VERSION = '20261113-newboda1';
+  var VERSION = '20261231-i103';
   var pending = Object.create(null);
   var definitions = {
     excel: { path: 'vendor/exceljs-4.4.0.min.js', label: '試算表元件', read: function () {
