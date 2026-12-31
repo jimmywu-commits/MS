@@ -290,9 +290,8 @@
     /* 這一欄已設定「不自動加 $ 和千分位」：不管從哪裡呼叫（含重新整理後的初始檢查），一律照豁免處理 */
     if(inp.dataset && fmtIsExempt(inp)){
       opts = Object.assign({}, opts || {});
-      opts.dollarExempt = fmtStrip(inp.value).match(/\d+/g) || [];
+      opts.dollarExempt = fmtExemptList(inp);
       opts.numeralExempt = true;
-      inp.dataset.dollarExempt = JSON.stringify(opts.dollarExempt);
     }
 
     /* 建（或重用）橋接用的 shadow div */
@@ -354,26 +353,37 @@
   function fmtStrip(v){
     return String(v||'').replace(/\$/g,'').replace(/(\d),(?=\d{3})/g,'$1');
   }
-  /* 「確認過」綁定當時的文字：文字（不管從打字、畫布、工單更新）一變，確認就失效，重新偵測並再次提醒；
-     文字沒變（含重新整理）就維持確認，不再打擾。舊版暫存沒有記錄文字時，以目前文字當作已確認。 */
-  function fmtIsExempt(inp){
-    if(inp.dataset.thousandsExempt !== '1') return false;
-    var cur = fmtStrip(inp.value);
-    if(inp.dataset.fmtSig === undefined || inp.dataset.fmtSig === ''){ inp.dataset.fmtSig = cur; return true; }
-    if(inp.dataset.fmtSig === cur) return true;
-    inp.dataset.dollarExempt = ''; inp.dataset.thousandsExempt = ''; inp.dataset.numeralExempt = ''; inp.dataset.fmtSig = '';
-    var cfg = FMT_FIELDS[inp.id];
-    if(cfg) broadcastNumeralExempt(fieldCfg2Class(cfg), false);
-    return false;
+  /* 豁免只針對「勾選當下已經存在的數字」（dollarExempt 清單，用數字本身記錄）。
+     之後使用者新打的數字、或手動加上的 $／千分位，照正常規則處理；新數字被自動加格式時「!」會再出現。 */
+  function fmtIsExempt(inp){ return inp.dataset.thousandsExempt === '1'; }
+  function fmtExemptList(inp){
+    try{ var l = JSON.parse(inp.dataset.dollarExempt || '[]'); return Array.isArray(l) ? l.map(String) : []; }
+    catch(_){ return []; }
+  }
+  var FMT_NUM_RE = /\$?\d[\d,]*/g;
+  /* 文字裡「有 $ 或千分位、而且不在豁免清單內」的數字＝系統（或使用者）新加的格式 */
+  function fmtHasNew(inp){
+    var list = fmtExemptList(inp), found = false;
+    String(inp.value || '').replace(FMT_NUM_RE, function(m){
+      if(!/\$|\d,\d{3}/.test(m)) return m;
+      if(!(fmtIsExempt(inp) && list.indexOf(m.replace(/\D/g,'')) >= 0)) found = true;
+      return m;
+    });
+    return found;
   }
   function setFmtExempt(inp, cfg, on){
     if(on){
-      var plain = fmtStrip(inp.value);
-      inp.value = plain;
-      inp.dataset.dollarExempt = JSON.stringify(plain.match(/\d+/g) || []);
+      var old = fmtExemptList(inp), list = old.slice();
+      /* 清單內的數字保留使用者手動加的格式；清單外（新的）數字拿掉自動加的 $／千分位，並加入清單 */
+      inp.value = String(inp.value || '').replace(FMT_NUM_RE, function(m){
+        var d = m.replace(/\D/g,'');
+        if(old.indexOf(d) >= 0) return m;
+        if(list.indexOf(d) < 0) list.push(d);
+        return d;
+      });
+      inp.dataset.dollarExempt = JSON.stringify(list);
       inp.dataset.thousandsExempt = '1';
       inp.dataset.numeralExempt = '1';
-      inp.dataset.fmtSig = plain;
     } else {
       inp.dataset.fmtSig = '';
       inp.dataset.dollarExempt = '';
@@ -387,15 +397,23 @@
     try{ document.dispatchEvent(new CustomEvent('bn-state-dirty')); }catch(_){}
     fmtNoteRefresh(inp);
   }
+  /* 整行重換（文字裡已經找不到任何一個當初確認過的數字）：豁免失效，回到第一關自動偵測 */
+  function fmtExemptReplaced(inp){
+    if(!fmtIsExempt(inp)) return false;
+    var list = fmtExemptList(inp);
+    if(!list.length) return false;
+    var nums = (String(inp.value || '').match(/\d[\d,]*/g) || []).map(function(m){ return m.replace(/\D/g,''); });
+    return !list.some(function(d){ return nums.indexOf(d) >= 0; });
+  }
   function fmtNoteRefresh(inp){
     if(!inp) return;
-    /* 已豁免卻被別條路徑加回 $／千分位：自動還原成沒加的樣子 */
-    if(fmtIsExempt(inp) && FMT_RE.test(inp.value || '') && document.activeElement !== inp){
-      inp.value = fmtStrip(inp.value);
-      inp.dataset.dollarExempt = JSON.stringify(inp.value.match(/\d+/g) || []);
-      try{ inp.dispatchEvent(new Event('input', {bubbles:true})); }catch(_){}
+    if(document.activeElement !== inp && fmtExemptReplaced(inp)){
+      inp.dataset.dollarExempt = ''; inp.dataset.thousandsExempt = ''; inp.dataset.numeralExempt = ''; inp.dataset.fmtSig = '';
+      var _c = FMT_FIELDS[inp.id];
+      if(_c) broadcastNumeralExempt(fieldCfg2Class(_c), false);
     }
     var icon = inp._bnFmtIcon;
+    /* 已確認「不自動加」的欄位：之後手動加或新打都不再警示（警示只是第一關自動偵測） */
     var show = !fmtIsExempt(inp) && FMT_RE.test(inp.value || '') && inp.dataset.fmtAck !== inp.value;
     if(!icon){
       if(!show) return;
@@ -412,8 +430,8 @@
       icon.addEventListener('click', function(ev){ ev.stopPropagation(); fmtNoteOpen(inp, icon); });
     }
     icon.style.display = show ? 'inline-flex' : 'none';
-    icon.style.background = fmtIsExempt(inp) ? '#9AA5A2' : '#F5A623';
-    icon.title = fmtIsExempt(inp) ? '已設定不自動加 $ 與千分位（點擊可調整）' : '系統自動加了 $ 或千分位（點擊查看）';
+    icon.style.background = '#F5A623';
+    icon.title = '系統自動加了 $ 或千分位（點擊查看）';
   }
   function fmtNoteOpen(inp, icon, rectOverride){
     var old = document.getElementById('_bn_fmt_pop');
@@ -427,9 +445,11 @@
       + '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-top:6px"><input type="checkbox" style="margin:0"><span>這一欄不要自動加 $ 和千分位</span></label>'
       + '<div style="text-align:right;margin-top:8px"><button type="button" class="bn-fmt-ok" style="border:0;background:#357872;color:#fff;border-radius:6px;padding:4px 16px;cursor:pointer;font:inherit">確認</button></div>';
     var cb = pop.querySelector('input');
-    cb.checked = fmtIsExempt(inp);
+    var _wasExempt = fmtIsExempt(inp);
+    cb.checked = _wasExempt;
     pop.querySelector('.bn-fmt-ok').addEventListener('click', function(){
-      if(cb.checked !== fmtIsExempt(inp)) setFmtExempt(inp, cfg, cb.checked);
+      if(cb.checked && !_wasExempt) setFmtExempt(inp, cfg, true);
+      else if(!cb.checked && _wasExempt) setFmtExempt(inp, cfg, false);
       inp.dataset.fmtAck = inp.value;   /* 這段文字已確認；文字一變會再提醒 */
       try{ document.dispatchEvent(new CustomEvent('bn-state-dirty')); }catch(_){}
       pop.remove();
@@ -451,7 +471,8 @@
     Object.keys(FMT_FIELDS).forEach(function(id){
       var el = document.getElementById(id);
       fmtNoteRefresh(el);
-      if(el && el.dataset.fmtAck) fmtAckSet(acks, fieldCfg2Class(FMT_FIELDS[id]), el.dataset.fmtAck);
+      if(el && fmtIsExempt(el)) fmtAckSet(acks, fieldCfg2Class(FMT_FIELDS[id]), true);   /* 已確認不自動加：畫布不再顯示「!」 */
+      else if(el && el.dataset.fmtAck) fmtAckSet(acks, fieldCfg2Class(FMT_FIELDS[id]), el.dataset.fmtAck);
     });
     /* 讓畫布上的「!」也知道哪些文字已確認 */
     document.querySelectorAll('.preview-block iframe').forEach(function(ifr){
@@ -493,16 +514,6 @@
       inp.dataset.bnBanwordBound = '1';
       var cfg = FIELD_MAP[id];
 
-      /* 使用者重新打字（真實輸入事件，不含程式派送的）：解除「不自動加」，之後照規則重新偵測 */
-      inp.addEventListener('input', function(ev){
-        if(!ev.isTrusted || inp.dataset.thousandsExempt !== '1') return;
-        inp.dataset.dollarExempt = '';
-        inp.dataset.thousandsExempt = '';
-        inp.dataset.numeralExempt = '';
-        broadcastNumeralExempt(fieldCfg2Class(cfg), false);
-        fmtNoteRefresh(inp);
-      }, true);
-
       /* blur：跑 applyToElement */
       inp.addEventListener('blur', function(){
         var opts = {};
@@ -511,8 +522,7 @@
         }
         opts.numeralExempt = inp.dataset.numeralExempt === '1';
         if(fmtIsExempt(inp)){
-          opts.dollarExempt = fmtStrip(inp.value).match(/\d+/g) || [];
-          inp.dataset.dollarExempt = JSON.stringify(opts.dollarExempt);
+          opts.dollarExempt = fmtExemptList(inp);
         }
         applyBanwordToInput(inp, cfg, opts);
         fmtNoteRefresh(inp);

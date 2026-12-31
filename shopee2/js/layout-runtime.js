@@ -1824,7 +1824,7 @@ function bnFmtBadgesRefresh(){
     var el = cv.querySelector('.' + cls);
     if(!el || el.dataset.bnPh === '1' || el.contentEditable === 'true') return;
     var exempt = false;
-    if(window._bnFmtAck && window._bnFmtAck[cls] === el.textContent) return;
+    if(window._bnFmtAck && (window._bnFmtAck[cls] === true || window._bnFmtAck[cls] === el.textContent)) return;
     if(!exempt && !/\$|\d,\d{3}/.test(el.textContent || '')) return;
     var r = el.getBoundingClientRect();
     if(!r.width || !r.height) return;

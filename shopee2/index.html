@@ -2469,22 +2469,13 @@ window.addEventListener('message', function (e) {
           var numeralExemptEff = (typeof e.data.numeralExempt === 'boolean')
             ? e.data.numeralExempt
             : (inp.dataset.numeralExempt === '1');
-          /* 左側欄位已勾選「不要自動加 $ 和千分位」：以它為準（重新整理後畫布端的旗標還沒還原，不能拿來覆蓋） */
-          /* 但如果畫布上改了文字內容（跟欄位目前的內容不同），視為重新編輯：解除豁免、重新偵測 */
-          if(inp.dataset.thousandsExempt === '1'){
-            var _strip = function(v){ return String(v==null?'':v).replace(/\$/g,'').replace(/(\d),(?=\d{3})/g,'$1'); };
-            if(_strip(e.data.value) !== _strip(inp.value)){
-              inp.dataset.thousandsExempt = ''; inp.dataset.dollarExempt = ''; inp.dataset.numeralExempt = '';
-              numeralExemptEff = (typeof e.data.numeralExempt === 'boolean') ? false : false;
-            }
-          }
+          /* 左側欄位已勾選「不要自動加」：以欄位記住的數字清單為準（重新整理後畫布端的旗標還沒還原，不能拿來覆蓋）；
+             使用者新打或手動加格式的數字照正常規則處理 */
           if(inp.dataset.thousandsExempt === '1'){
             numeralExemptEff = true;
-            var _plain = String(rawVal).replace(/\$/g,'').replace(/(\d),(?=\d{3})/g,'$1');
-            rawVal = _plain;
-            shadow.textContent = _plain;
-            shadow.dataset.dollarExempt = JSON.stringify(_plain.match(/\d+/g) || []);
-            inp.dataset.dollarExempt = shadow.dataset.dollarExempt;
+            var _exList = [];
+            try{ _exList = JSON.parse(inp.dataset.dollarExempt || '[]'); }catch(_){}
+            shadow.dataset.dollarExempt = JSON.stringify(_exList);
           }
           shadow.dataset.numeralExempt = numeralExemptEff ? '1' : '';
           inp.dataset.numeralExempt = numeralExemptEff ? '1' : '';
