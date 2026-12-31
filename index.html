@@ -1450,7 +1450,7 @@ body.tutorial-msbn #canvas-area{min-height:100vh;overflow:visible;}
 .msbn-row.sub-row .sub-slot .rm:hover{background:var(--danger);}
 .msbn-row.sub-row > .mtag{left:6px;top:auto;bottom:6px;}
 
-/* 副區與第一顆 MSBN 之間固定夾的一張圖（img/三大保障_2025_APP_2_0.jpg），下載範例圖時也會一起輸出 */
+/* 副區與第一顆 MSBN 之間固定夾的一張圖（img/三大保障_2025_APP_2.jpg），下載範例圖時也會一起輸出 */
 #mid-banner{display:block;width:1200px;height:auto;margin:0;}
 #zoom-wrap,#import-zoom-wrap{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2);font-weight:700;}
 #zoom-wrap select,#import-zoom-wrap select{height:34px;padding:0 8px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);
@@ -19331,17 +19331,17 @@ function resizeImportPreviewToFit() {
 }
 
 /* ════════════════════════════════════════
-   副區那一排與 MSBN 之間固定夾的一張圖（img/三大保障_2025_APP_2_0.jpg）
+   副區那一排與 MSBN 之間固定夾的一張圖（img/三大保障_2025_APP_2.jpg）
    ────────────────────────────────────────
    跟工單生成器的畫布一樣，接在副區那一排的下面；下載成品 PNG 時也會一起輸出
    （它就在預覽的那一塊裡面，截圖自然含進去）。
    只有「最上面那一段是副區」時才會插，整份只有 MSBN 的工單不會多一張。
 ════════════════════════════════════════ */
-var IMPORT_MID_BANNER_RATIO_DEFAULT = 180 / 1200; /* img/三大保障_2025_APP_2_0.jpg 原始尺寸 1200×180 */
+var IMPORT_MID_BANNER_RATIO_DEFAULT = 180 / 1200; /* img/三大保障_2025_APP_2.jpg 原始尺寸 1200×180 */
 var importMidBannerRatio = IMPORT_MID_BANNER_RATIO_DEFAULT;
 var importMidBannerAvailable = true; /* 檔案不在就不插這一張，版面不會多一塊空白 */
 function importMidBannerSrc() {
-  return (typeof MID_BANNER_SRC === 'string' && MID_BANNER_SRC) ? MID_BANNER_SRC : 'img/三大保障_2025_APP_2_0.jpg';
+  return (typeof MID_BANNER_SRC === 'string' && MID_BANNER_SRC) ? MID_BANNER_SRC : 'img/三大保障_2025_APP_2.jpg';
 }
 /* 開頁時量一次真實比例（換圖之後不用改程式）；跟預設不一樣才重畫，避免多餘的閃動 */
 function probeImportMidBanner() {
@@ -22793,7 +22793,7 @@ function renderImportColumns(columns, skipPreviewRerender) {
   });
   var totalWidth = rowSizes.reduce(function (a, r) { return Math.max(a, r.w); }, 0);
 
-  /* 最上面那一段是副區、而且下面還有東西 → 中間夾一張 img/三大保障_2025_APP_2_0.jpg */
+  /* 最上面那一段是副區、而且下面還有東西 → 中間夾一張 img/三大保障_2025_APP_2.jpg */
   var firstIsSubarea = bands.length > 0 && columns[bands[0].items[0]] &&
     String(columns[bands[0].items[0]].blockId).indexOf('subarea_') === 0;
   var bannerH = (firstIsSubarea && bands.length > 1 && importMidBannerAvailable && totalWidth)
@@ -26743,8 +26743,8 @@ function importThreeGuaranteeFile() {
       });
     }
     importThreeGuaranteePromise = Promise.all([
-      readOne(fetch('img/三大保障_2025_APP_2_0.jpg', { cache: 'no-cache' }), '三大保障_2025_APP_2_0.jpg'),
-      readOne(fetch('img/三大保障_2025_PC_2_0.jpg', { cache: 'no-cache' }), '三大保障_2025_PC_2_0.jpg')
+      readOne(fetch('img/三大保障_2025_APP_2.jpg', { cache: 'no-cache' }), '三大保障_2025_APP_2.jpg'),
+      readOne(fetch('img/三大保障_2025_PC_2.jpg', { cache: 'no-cache' }), '三大保障_2025_PC_2.jpg')
     ]).then(function (files) {
       var ok = files.filter(Boolean);
       if (ok.length < files.length) importThreeGuaranteePromise = null; /* 有讀失敗的下次再試 */
@@ -30062,7 +30062,7 @@ function removeMsbnSubSlot(rowIdx, slotIdx) {
 }
 
 /* 副區那一排與 MSBN 之間固定夾的一張圖，下載範例圖時也會一起接進去 */
-var MID_BANNER_SRC = 'img/三大保障_2025_APP_2_0.jpg';
+var MID_BANNER_SRC = 'img/三大保障_2025_APP_2.jpg';
 function appendMidBanner(stage) {
   var img = document.createElement('img');
   img.id = 'mid-banner';
@@ -32492,7 +32492,7 @@ document.getElementById('imp-field-img-input').addEventListener('change', functi
 })();
 renderImageGallery();
 bindMaintControls();
-probeImportMidBanner(); /* 量一次 img/三大保障_2025_APP_2_0.jpg 的比例（副區與 MSBN 之間那張固定圖） */
+probeImportMidBanner(); /* 量一次 img/三大保障_2025_APP_2.jpg 的比例（副區與 MSBN 之間那張固定圖） */
 bindImportScrollSync();  /* 中間畫布主控；右側工具列只單向跟隨 */
 
 /* 除錯用：不透過任何試算表/JSON，直接把目前所有已註冊的版位都畫出來，
