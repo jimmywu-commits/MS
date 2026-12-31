@@ -1115,7 +1115,8 @@
     if (typeof window.renderPreviews === 'function') window.renderPreviews();
     /* 工單勾的是整類（例如 ddcard 的方／橫／無 LOGO 版都勾），再依目前的 LOGO 自動挑版本。 */
     var variantSync = null;
-    if (!replay && (window._bnLogos || []).length && typeof window._bnSyncLogoLayoutSelection === 'function') {
+    /* 沒放 LOGO 也要挑版本（有「無 LOGO」版用它；沒有的只留橫版），不能只在有 LOGO 時才做 */
+    if (!replay && typeof window._bnSyncLogoLayoutSelection === 'function') {
       try { variantSync = window._bnSyncLogoLayoutSelection(); } catch (e) { variantSync = null; }
     }
     if (!replay) { try { document.dispatchEvent(new CustomEvent('bn-state-dirty')); } catch (e) {} }

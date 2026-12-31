@@ -27840,6 +27840,15 @@ function exportImportPaletteCsv() {
   }, true);
   document.addEventListener('click', closeMenu);
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeMenu(); });
+  /* 頁面（或任何捲動區）捲動、視窗縮放時，選單跟著按鈕走，不要跟按鈕分離 */
+  function followBtn() {
+    if (!menu) return;
+    var r = btn.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 250)) + 'px';
+    menu.style.top = (r.bottom + 4) + 'px';
+  }
+  window.addEventListener('scroll', followBtn, true);
+  window.addEventListener('resize', followBtn);
 })();
 document.getElementById('snapshot-file-input').addEventListener('change', function () {
   if (this.files && this.files[0]) handleImportFile(this.files[0]);

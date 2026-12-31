@@ -267,6 +267,9 @@
     if(role === '副標')  return ['副標','副標案型七字內'];
     if(role === '主標')  return ['主標'];
     if(role === '品牌名') return ['品牌名'];
+    if(role === 'ICON獨立文案') return ['ICON獨立文案'];
+    if(role === 'CampaignCard文案') return ['CampaignCard文案'];
+    if(role === '六字內') return ['六字內'];
     return [];
   }
 
@@ -341,6 +344,12 @@
   }
 
   /* ── $ / 千分位 自動加入提示：欄位旁的驚嘆號 ICON ───────────────── */
+  /* 「!」提示涵蓋的欄位：除了主要四欄，也含 SearchICON／Campaign Card／AR 文案（只做提示與確認，不改變它們原本的處理） */
+  var FMT_FIELDS = Object.assign({}, FIELD_MAP, {
+    'txt-icon': {role:'ICON獨立文案', label:'SearchICON文案'},
+    'txt-campaignCard': {role:'CampaignCard文案', label:'Campaign Card'},
+    'txt-ar': {role:'六字內', label:'AR文案'}
+  });
   var FMT_RE = /\$|\d,\d{3}/;
   function fmtStrip(v){
     return String(v||'').replace(/\$/g,'').replace(/(\d),(?=\d{3})/g,'$1');
@@ -353,7 +362,7 @@
     if(inp.dataset.fmtSig === undefined || inp.dataset.fmtSig === ''){ inp.dataset.fmtSig = cur; return true; }
     if(inp.dataset.fmtSig === cur) return true;
     inp.dataset.dollarExempt = ''; inp.dataset.thousandsExempt = ''; inp.dataset.numeralExempt = ''; inp.dataset.fmtSig = '';
-    var cfg = FIELD_MAP[inp.id];
+    var cfg = FMT_FIELDS[inp.id];
     if(cfg) broadcastNumeralExempt(fieldCfg2Class(cfg), false);
     return false;
   }
@@ -372,7 +381,7 @@
       inp.dataset.numeralExempt = '';
     }
     broadcastNumeralExempt(fieldCfg2Class(cfg), on);
-    if(!on) applyBanwordToInput(inp, cfg, {});
+    if(!on && FIELD_MAP[inp.id]) applyBanwordToInput(inp, cfg, {});
     try{ inp.dispatchEvent(new Event('input', {bubbles:true})); }catch(_){}
     try{ inp.dispatchEvent(new Event('change', {bubbles:true})); }catch(_){}
     try{ document.dispatchEvent(new CustomEvent('bn-state-dirty')); }catch(_){}
@@ -409,7 +418,7 @@
   function fmtNoteOpen(inp, icon, rectOverride){
     var old = document.getElementById('_bn_fmt_pop');
     if(old){ old.remove(); if(old._for === inp) return; }
-    var cfg = FIELD_MAP[inp.id] || {};
+    var cfg = FMT_FIELDS[inp.id] || {};
     var pop = document.createElement('div');
     pop.id = '_bn_fmt_pop';
     pop._for = inp;
@@ -439,10 +448,10 @@
   }
   function fmtNoteRefreshAll(){
     var acks = {};
-    Object.keys(FIELD_MAP).forEach(function(id){
+    Object.keys(FMT_FIELDS).forEach(function(id){
       var el = document.getElementById(id);
       fmtNoteRefresh(el);
-      if(el && el.dataset.fmtAck) fmtAckSet(acks, fieldCfg2Class(FIELD_MAP[id]), el.dataset.fmtAck);
+      if(el && el.dataset.fmtAck) fmtAckSet(acks, fieldCfg2Class(FMT_FIELDS[id]), el.dataset.fmtAck);
     });
     /* 讓畫布上的「!」也知道哪些文字已確認 */
     document.querySelectorAll('.preview-block iframe').forEach(function(ifr){
@@ -455,7 +464,7 @@
   window.addEventListener('message', function(e){
     var d = e.data;
     if(!d || d.type !== 'bn-fmt-note') return;
-    var idMap = {'品牌名':'txt-brand','主標':'txt-main','副標':'txt-sub','日期':'txt-date'};
+    var idMap = {'品牌名':'txt-brand','主標':'txt-main','副標':'txt-sub','副標案型七字內':'txt-sub','日期':'txt-date','ICON獨立文案':'txt-icon','CampaignCard文案':'txt-campaignCard','六字內':'txt-ar'};
     var ifr = null;
     document.querySelectorAll('.preview-block iframe').forEach(function(f){ try{ if(f.contentWindow === e.source) ifr = f; }catch(_){} });
     if(!ifr || !idMap[d.field]) return;
@@ -920,9 +929,9 @@
       el.dataset.fmtSig = m.fmtSig || '';
       el.dataset.fmtAck = m.fmtAck || '';
       el.dataset.numeralExempt = m.numeralExempt || '';
-      if(m.thousandsExempt === '1' && FIELD_MAP[id]){
-        setTimeout(function(){ broadcastNumeralExempt(fieldCfg2Class(FIELD_MAP[id]), true); }, 500);
-        setTimeout(function(){ broadcastNumeralExempt(fieldCfg2Class(FIELD_MAP[id]), true); }, 2000);
+      if(m.thousandsExempt === '1' && FMT_FIELDS[id]){
+        setTimeout(function(){ broadcastNumeralExempt(fieldCfg2Class(FMT_FIELDS[id]), true); }, 500);
+        setTimeout(function(){ broadcastNumeralExempt(fieldCfg2Class(FMT_FIELDS[id]), true); }, 2000);
       }
     });
   }

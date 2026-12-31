@@ -1820,7 +1820,7 @@ function bnFmtBadgesRefresh(){
   document.querySelectorAll('.bn-fmt-badge').forEach(function(b){ b.remove(); });
   var cr = cv.getBoundingClientRect();
   var sc = (cv.offsetWidth ? cr.width / cv.offsetWidth : 1) || 1;
-  ['品牌名','主標','副標','日期'].forEach(function(cls){
+  ['品牌名','主標','副標','副標案型七字內','日期','ICON獨立文案','CampaignCard文案','六字內'].forEach(function(cls){
     var el = cv.querySelector('.' + cls);
     if(!el || el.dataset.bnPh === '1' || el.contentEditable === 'true') return;
     var exempt = false;
@@ -1828,13 +1828,25 @@ function bnFmtBadgesRefresh(){
     if(!exempt && !/\$|\d,\d{3}/.test(el.textContent || '')) return;
     var r = el.getBoundingClientRect();
     if(!r.width || !r.height) return;
+    /* 「!」貼在文字實際結尾（最後一行）旁邊，不是文字框的邊緣 */
+    try{
+      var rg = document.createRange(); rg.selectNodeContents(el);
+      var rects = Array.prototype.filter.call(rg.getClientRects(), function(x){ return x.width > 1 && x.height > 1; });
+      if(rects.length) r = rects[rects.length - 1];
+    }catch(_){}
     var b = document.createElement('div');
     b.className = 'bn-fmt-badge bn-preview-only';
     b.textContent = '!';
     b.title = exempt ? '已設定不自動加 $ 與千分位（點擊調整）' : '系統自動加了 $ 或千分位（點擊查看）';
     var size = 22;
+    var cW = cv.offsetWidth || 9999, cH = cv.offsetHeight || 9999;
+    var bLeft = (r.right - cr.left) / sc + 4, bTop = (r.top - cr.top) / sc + ((r.height / sc) - size) / 2;
+    if(bLeft > cW - size - 2){            /* 右邊沒空間：放在該行右上角的上方 */
+      bLeft = cW - size - 2; bTop = (r.top - cr.top) / sc - size - 2;
+    }
+    bLeft = Math.max(2, bLeft); bTop = Math.max(2, Math.min(cH - size - 2, bTop));
     b.style.cssText = 'position:absolute;z-index:9997;width:'+size+'px;height:'+size+'px;border-radius:50%;background:'+(exempt?'#9AA5A2':'#F5A623')+';color:#fff;font:bold 15px/'+size+'px sans-serif;text-align:center;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.3);'
-      + 'left:' + ((r.right - cr.left) / sc + 4) + 'px;top:' + ((r.top - cr.top) / sc - 4) + 'px;';
+      + 'left:' + bLeft + 'px;top:' + bTop + 'px;';
     b.addEventListener('mousedown', function(ev){ ev.stopPropagation(); });
     b.addEventListener('click', function(ev){
       ev.stopPropagation();
@@ -2070,6 +2082,19 @@ window.addEventListener('message', function(e) {
       document.querySelectorAll('.cta三角箭頭').forEach(function(el){ el.style.setProperty('border-left-color',searchImageCtaText,'important'); });
       /* CTA 外圈（cta白線）：顏色跟三角箭頭一起變，不再固定白色 */
       document.querySelectorAll('.cta白線').forEach(function(el){ el.style.setProperty('border-color',searchImageCtaText,'important'); });
+      /* Search_Image 的外圈是 SVG 背景圖（寫死白色描邊）：把描邊色換成跟三角箭頭同色 */
+      document.querySelectorAll('.cta白線').forEach(function(el){
+        try{
+          if(!el.dataset.bnRingSvg){
+            var bi = window.getComputedStyle(el).backgroundImage || '';
+            var m = /url\(["']?(data:image\/svg\+xml[^"')]+)["']?\)/i.exec(bi);
+            if(!m) return;
+            el.dataset.bnRingSvg = decodeURIComponent(m[1].replace(/^data:image\/svg\+xml[;,]?(?:charset=[^,]*,)?/i,''));
+          }
+          var svg = el.dataset.bnRingSvg.replace(/stroke=(['"])#?[0-9a-fA-F]{3,8}\1/, 'stroke=$1' + searchImageCtaText + '$1');
+          el.style.setProperty('background-image','url("data:image/svg+xml,' + encodeURIComponent(svg) + '")','important');
+        }catch(_){}
+      });
       _bnEnforceRestrictedColors(cv);
     }
 

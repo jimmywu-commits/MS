@@ -498,7 +498,12 @@
         /* 活動總覽永遠以 HBN 為準 */
         var hb = sibs.filter(function(x){ return !/^活動總覽/.test(_fileOf(x)); });
         if(hb.length) sibs = hb; else if(src[tid]) return src;
-      } else if(src[tid]) return src;
+      } else if(src[tid]){
+        /* 重新整理後（這次還沒編輯過同組版位）：以自己存的位置為準。
+           同組版位（例如 DD Card 方／橫／無 LOGO）這次有編輯過、再切換過來：沿用最後編輯的那個版位的位置。 */
+        var _lastE = _bnFamLastEdited[productLayoutFamily(tid)];
+        if(!_lastE || String(_lastE) === tid || !src[_lastE]) return src;
+      }
       if(!sibs.length) return src;
       var last = _bnFamLastEdited[productLayoutFamily(tid)];
       var sib = (last && sibs.indexOf(String(last)) >= 0) ? String(last) : sibs[0];
